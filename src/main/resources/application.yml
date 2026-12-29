@@ -48,5 +48,5 @@ app:
   init:
     # 首次启动自动创建的管理员账号（数据库不存在该账号时生效）
     username: admin
-    password: admin123
+    password: 320332369
     nickname: 超级管理员

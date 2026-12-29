@@ -51,7 +51,7 @@ public class SystemRoleService {
 
     @Transactional
     public RoleVO create(RoleSaveRequest request) {
-        StpUtil.checkPermission("system:role");
+        StpUtil.checkPermission("system:role:add");
         String code = request == null || request.code() == null ? "" : request.code().trim();
         if (!code.matches("^[a-zA-Z][a-zA-Z0-9_:\\-]{1,31}$")) {
             throw new BusinessException("角色编码需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线");
@@ -72,7 +72,7 @@ public class SystemRoleService {
 
     @Transactional
     public RoleVO update(Long id, RoleSaveRequest request) {
-        StpUtil.checkPermission("system:role");
+        StpUtil.checkPermission("system:role:edit");
         SysRole role = roleRepository.findById(id).orElseThrow(() -> new BusinessException("角色不存在"));
         boolean builtin = isBuiltin(role.getCode());
         role.setName(requireName(request == null ? null : request.name()));
@@ -89,7 +89,7 @@ public class SystemRoleService {
 
     @Transactional
     public void delete(Long id) {
-        StpUtil.checkPermission("system:role");
+        StpUtil.checkPermission("system:role:delete");
         SysRole role = roleRepository.findById(id).orElseThrow(() -> new BusinessException("角色不存在"));
         if (isBuiltin(role.getCode())) {
             throw new BusinessException("内置角色不能删除");

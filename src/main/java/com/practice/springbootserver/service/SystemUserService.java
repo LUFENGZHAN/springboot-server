@@ -61,7 +61,7 @@ public class SystemUserService {
 
     @Transactional
     public UserRowVO create(UserSaveRequest request) {
-        StpUtil.checkPermission("system:user");
+        StpUtil.checkPermission("system:user:add");
         String username = request == null || request.username() == null ? "" : request.username().trim();
         String password = request == null || request.password() == null ? "" : request.password();
         if (!username.matches("^[a-zA-Z0-9_]{3,32}$")) {
@@ -87,7 +87,7 @@ public class SystemUserService {
 
     @Transactional
     public UserRowVO update(Long id, UserSaveRequest request) {
-        StpUtil.checkPermission("system:user");
+        StpUtil.checkPermission("system:user:edit");
         SysUser user = userRepository.findById(id).orElseThrow(() -> new BusinessException("用户不存在"));
         int nextStatus = request != null && Integer.valueOf(0).equals(request.status()) ? 0 : 1;
         Long nextRoleId = request == null || request.roleId() == null ? user.getRoleId() : request.roleId();
@@ -122,7 +122,7 @@ public class SystemUserService {
 
     @Transactional
     public void resetPassword(Long id, PasswordResetRequest request) {
-        StpUtil.checkPermission("system:user");
+        StpUtil.checkPermission("system:user:edit");
         String password = request == null || request.password() == null ? "" : request.password();
         if (password.length() < 6 || password.length() > 32) {
             throw new BusinessException("密码长度需为 6-32 位");
@@ -137,7 +137,7 @@ public class SystemUserService {
 
     @Transactional
     public void delete(Long id) {
-        StpUtil.checkPermission("system:user");
+        StpUtil.checkPermission("system:user:delete");
         SysUser user = userRepository.findById(id).orElseThrow(() -> new BusinessException("用户不存在"));
         if (id == StpUtil.getLoginIdAsLong()) {
             throw new BusinessException("不能删除当前登录账号");

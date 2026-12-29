@@ -15,14 +15,19 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 /**
- * 系统菜单/权限资源：permission 为空表示无需授权的页面（如工作台、个人中心）；
- * 非空时该值即前端路由 meta.permissions 与后端接口校验使用的权限标识，例如 system:user
+ * 系统菜单：菜单类型分目录（DIR）/ 页面（PAGE）/ 操作按钮（BUTTON）。
+ * 页面权限标识由访问路径自动生成（如 /system/user -> system:user），
+ * 页面的增删改查操作以子节点按钮形式挂载（如 system:user:add）。
  */
 @Getter
 @Setter
 @Entity
 @Table(name = "sys_menu", uniqueConstraints = @UniqueConstraint(name = "uk_sys_menu_name", columnNames = "name"))
 public class SysMenu {
+
+    public static final String TYPE_DIR = "DIR";
+    public static final String TYPE_PAGE = "PAGE";
+    public static final String TYPE_BUTTON = "BUTTON";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -47,7 +52,11 @@ public class SysMenu {
     @Column(length = 64)
     private String icon;
 
-    /** 权限标识，如 system:user；为空表示无需授权 */
+    /** 菜单类型：DIR 目录 / PAGE 页面 / BUTTON 操作按钮 */
+    @Column(name = "menu_type", length = 16)
+    private String menuType = TYPE_PAGE;
+
+    /** 权限标识，如 system:user（页面）、system:user:add（按钮）；为空表示无需授权 */
     @Column(length = 128)
     private String permission;
 

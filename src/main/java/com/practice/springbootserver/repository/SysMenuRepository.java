@@ -14,5 +14,7 @@ public interface SysMenuRepository extends JpaRepository<SysMenu, Long> {
 
     boolean existsByParentId(Long parentId);
 
+    List<SysMenu> findByParentIdOrderBySortAscIdAsc(Long parentId);
+
     List<SysMenu> findAllByOrderBySortAscIdAsc();
 }

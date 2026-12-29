@@ -11,16 +11,28 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * 菜单管理（需 system:menu 权限）；角色分配权限时也需要读取菜单树（system:role）
+ * 菜单管理（需 system:menu 权限；角色分配权限时也需要读取菜单树 system:role）
+ * 简化模型：菜单分为目录（不授权）、页面（权限标识由访问路径自动生成）、
+ * 页面的增/删/改操作以按钮子节点形式由系统自动维护（查 = 页面本身权限，如 system:user）。
  */
 @Service
 @RequiredArgsConstructor
 public class SystemMenuService {
+
+    /** 页面支持的操作权限编码（查/查看由页面自身权限承担） */
+    public static final List<String> ACTION_ORDER = List.of("add", "edit", "delete");
+    public static final Map<String, String> ACTION_LABELS = Map.of(
+            "add", "新增",
+            "edit", "编辑",
+            "delete", "删除"
+    );
 
     private final SysMenuRepository menuRepository;
     private final SysRoleMenuRepository roleMenuRepository;
@@ -40,38 +52,87 @@ public class SystemMenuService {
 
     @Transactional
     public MenuVO create(MenuSaveRequest request) {
-        StpUtil.checkPermission("system:menu");
+        StpUtil.checkPermission("system:menu:add");
+        if (request == null) {
+            throw new BusinessException("参数不能为空");
+        }
         SysMenu menu = new SysMenu();
-        apply(menu, request, true);
+        applyBase(menu, request, true);
+        boolean page = !Boolean.FALSE.equals(request.page());
+        if (page) {
+            menu.setMenuType(SysMenu.TYPE_PAGE);
+            menu.setPermission(derivePermission(menu.getPath(), menu.getName()));
+        } else {
+            menu.setMenuType(SysMenu.TYPE_DIR);
+            menu.setPermission(null);
+        }
         menuRepository.save(menu);
-        return MenuVO.from(menu, List.of());
+        if (page) {
+            syncActions(menu, request.actions());
+        }
+        return MenuVO.from(menu, childrenVo(menu.getId()));
     }
 
     @Transactional
     public MenuVO update(Long id, MenuSaveRequest request) {
-        StpUtil.checkPermission("system:menu");
+        StpUtil.checkPermission("system:menu:edit");
+        if (request == null) {
+            throw new BusinessException("参数不能为空");
+        }
         SysMenu menu = menuRepository.findById(id).orElseThrow(() -> new BusinessException("菜单不存在"));
-        apply(menu, request, false);
+        if (SysMenu.TYPE_BUTTON.equals(menu.getMenuType())) {
+            throw new BusinessException("操作按钮由所属页面的增删改查勾选统一维护，请编辑所属页面");
+        }
+        boolean page = !Boolean.FALSE.equals(request.page());
+        if (page) {
+            boolean hasNonButtonChildren = menuRepository.findByParentIdOrderBySortAscIdAsc(id).stream()
+                    .anyMatch(child -> !SysMenu.TYPE_BUTTON.equals(child.getMenuType()));
+            if (hasNonButtonChildren) {
+                throw new BusinessException("该菜单下还有子菜单，不能设为页面；请先移除或调整子菜单");
+            }
+        }
+        applyBase(menu, request, false);
         menuRepository.save(menu);
-        return MenuVO.from(menu, List.of());
+        if (page) {
+            menu.setMenuType(SysMenu.TYPE_PAGE);
+            menu.setPermission(derivePermission(menu.getPath(), menu.getName()));
+            menuRepository.save(menu);
+            syncActions(menu, request.actions());
+        } else {
+            removeButtons(menu.getId());
+            menu.setMenuType(SysMenu.TYPE_DIR);
+            menu.setPermission(null);
+            menuRepository.save(menu);
+        }
+        return MenuVO.from(menu, childrenVo(menu.getId()));
     }
 
     @Transactional
     public void delete(Long id) {
-        StpUtil.checkPermission("system:menu");
+        StpUtil.checkPermission("system:menu:delete");
         SysMenu menu = menuRepository.findById(id).orElseThrow(() -> new BusinessException("菜单不存在"));
-        if (menuRepository.existsByParentId(id)) {
+        if (SysMenu.TYPE_BUTTON.equals(menu.getMenuType())) {
+            throw new BusinessException("操作按钮由所属页面的增删改查勾选统一维护，请编辑所属页面");
+        }
+        List<SysMenu> children = menuRepository.findByParentIdOrderBySortAscIdAsc(id);
+        boolean hasNonButtonChildren = children.stream()
+                .anyMatch(child -> !SysMenu.TYPE_BUTTON.equals(child.getMenuType()));
+        if (hasNonButtonChildren) {
             throw new BusinessException("请先删除该菜单下的子菜单");
+        }
+        // 页面删除时一并清理其操作按钮与角色关联
+        for (SysMenu child : children) {
+            roleMenuRepository.deleteByMenuId(child.getId());
         }
         roleMenuRepository.deleteByMenuId(id);
         roleMenuRepository.flush();
+        if (!children.isEmpty()) {
+            menuRepository.deleteAll(children);
+        }
         menuRepository.delete(menu);
     }
 
-    private void apply(SysMenu menu, MenuSaveRequest request, boolean creating) {
-        if (request == null) {
-            throw new BusinessException("参数不能为空");
-        }
+    private void applyBase(SysMenu menu, MenuSaveRequest request, boolean creating) {
         String title = request.title() == null ? "" : request.title().trim();
         if (title.isEmpty() || title.length() > 64) {
             throw new BusinessException("菜单名称不能为空且不超过 64 个字符");
@@ -98,6 +159,9 @@ public class SystemMenuService {
             }
             SysMenu parent = menuRepository.findById(parentId)
                     .orElseThrow(() -> new BusinessException("上级菜单不存在"));
+            if (SysMenu.TYPE_BUTTON.equals(parent.getMenuType())) {
+                throw new BusinessException("操作按钮下不能添加子菜单");
+            }
             // 防止把父级移到自己的子孙菜单下形成环
             int depth = 0;
             while (parent != null && depth++ < 64) {
@@ -113,9 +177,106 @@ public class SystemMenuService {
         menu.setName(name);
         menu.setPath(path.isEmpty() ? null : path);
         menu.setIcon(trimToNull(request.icon()));
-        menu.setPermission(trimToNull(request.permission()));
         menu.setSort(request.sort() == null ? 0 : request.sort());
         menu.setStatus(request.status() != null && Integer.valueOf(0).equals(request.status()) ? 0 : 1);
+    }
+
+    /** 根据访问路径自动生成页面权限标识：/system/user -> system:user */
+    public static String derivePermission(String path, String name) {
+        String source = path != null && !path.isBlank() ? path.trim() : (name == null ? "" : name.trim());
+        String permission = source.replaceAll("^/+", "")
+                .replaceAll("/+$", "")
+                .replace('/', ':')
+                .toLowerCase(Locale.ROOT);
+        if (permission.isEmpty() || !permission.matches("^[a-z0-9][a-z0-9:_-]{0,126}$")) {
+            throw new BusinessException("无法根据访问路径生成权限标识，请检查访问路径（仅支持字母、数字、冒号、下划线和横线）");
+        }
+        return permission;
+    }
+
+    /** 按勾选的增删改查操作同步页面下的按钮子节点 */
+    private void syncActions(SysMenu page, List<String> actions) {
+        List<String> wanted = new ArrayList<>();
+        if (actions != null) {
+            for (String action : actions) {
+                String trimmed = action == null ? "" : action.trim();
+                if (ACTION_ORDER.contains(trimmed) && !wanted.contains(trimmed)) {
+                    wanted.add(trimmed);
+                }
+            }
+        }
+        List<SysMenu> children = menuRepository.findByParentIdOrderBySortAscIdAsc(page.getId());
+        for (String action : ACTION_ORDER) {
+            SysMenu existing = children.stream()
+                    .filter(child -> SysMenu.TYPE_BUTTON.equals(child.getMenuType()))
+                    .filter(child -> matchesAction(child, action))
+                    .findFirst()
+                    .orElse(null);
+            if (wanted.contains(action)) {
+                String permission = page.getPermission() + ":" + action;
+                if (existing == null) {
+                    SysMenu button = new SysMenu();
+                    button.setParentId(page.getId());
+                    button.setTitle(ACTION_LABELS.get(action));
+                    button.setName(uniqueButtonName(page, action));
+                    button.setPath(null);
+                    button.setIcon(null);
+                    button.setPermission(permission);
+                    button.setSort(ACTION_ORDER.indexOf(action) + 1);
+                    button.setStatus(page.getStatus());
+                    button.setMenuType(SysMenu.TYPE_BUTTON);
+                    menuRepository.save(button);
+                } else {
+                    existing.setParentId(page.getId());
+                    existing.setTitle(ACTION_LABELS.get(action));
+                    existing.setPermission(permission);
+                    existing.setSort(ACTION_ORDER.indexOf(action) + 1);
+                    existing.setStatus(page.getStatus());
+                    existing.setMenuType(SysMenu.TYPE_BUTTON);
+                    menuRepository.save(existing);
+                }
+            } else if (existing != null) {
+                roleMenuRepository.deleteByMenuId(existing.getId());
+                roleMenuRepository.flush();
+                menuRepository.delete(existing);
+            }
+        }
+    }
+
+    private void removeButtons(Long pageId) {
+        List<SysMenu> buttons = menuRepository.findByParentIdOrderBySortAscIdAsc(pageId).stream()
+                .filter(child -> SysMenu.TYPE_BUTTON.equals(child.getMenuType()))
+                .toList();
+        if (buttons.isEmpty()) {
+            return;
+        }
+        for (SysMenu button : buttons) {
+            roleMenuRepository.deleteByMenuId(button.getId());
+        }
+        roleMenuRepository.flush();
+        menuRepository.deleteAll(buttons);
+    }
+
+    private static boolean matchesAction(SysMenu button, String action) {
+        boolean byName = button.getName() != null && button.getName().endsWith("_" + action);
+        boolean byPermission = button.getPermission() != null && button.getPermission().endsWith(":" + action);
+        return byName || byPermission;
+    }
+
+    private String uniqueButtonName(SysMenu page, String action) {
+        String base = page.getName() + "_" + action;
+        String candidate = base;
+        int index = 2;
+        while (menuRepository.existsByName(candidate)) {
+            candidate = base + index++;
+        }
+        return candidate;
+    }
+
+    private List<MenuVO> childrenVo(Long parentId) {
+        return menuRepository.findByParentIdOrderBySortAscIdAsc(parentId).stream()
+                .map(child -> MenuVO.from(child, List.of()))
+                .toList();
     }
 
     private MenuVO build(SysMenu menu, Map<Long, List<SysMenu>> byParent) {

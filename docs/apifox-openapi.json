@@ -51,7 +51,7 @@
               },
               "example": {
                 "username": "admin",
-                "password": "admin123"
+                "password": "320332369"
               }
             }
           }
@@ -1127,7 +1127,7 @@
             "type": "string",
             "description": "登录密码",
             "format": "password",
-            "example": "admin123"
+            "example": "320332369"
           }
         }
       },

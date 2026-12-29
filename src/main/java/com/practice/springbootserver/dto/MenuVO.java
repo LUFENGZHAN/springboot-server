@@ -6,6 +6,7 @@ import com.practice.springbootserver.entity.SysMenu;
 public record MenuVO(
         Long id,
         Long parentId,
+        String menuType,
         String title,
         String name,
         String path,
@@ -20,6 +21,7 @@ public record MenuVO(
         return new MenuVO(
                 menu.getId(),
                 menu.getParentId(),
+                menu.getMenuType(),
                 menu.getTitle(),
                 menu.getName(),
                 menu.getPath(),

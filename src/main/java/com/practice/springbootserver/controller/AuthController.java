@@ -57,10 +57,24 @@ public class AuthController {
         return R.ok(qrLoginService.status(ticket, httpRequest));
     }
 
-    /** App 端扫码后确认登录（需已登录）：携带当前登录账号的 token 调用 */
+    /** App 端扫码上报（需已登录）：Web 端状态变为 SCANNED，提示已扫描待确认 */
+    @PostMapping("/qr/scan")
+    public R<Void> qrScan(@RequestBody QrConfirmRequest request) {
+        qrLoginService.scan(request == null ? null : request.ticket(), StpUtil.getLoginIdAsLong());
+        return R.ok();
+    }
+
+    /** App 端确认登录（需已登录）：携带当前登录账号的 token 调用 */
     @PostMapping("/qr/confirm")
     public R<Void> qrConfirm(@RequestBody QrConfirmRequest request) {
         qrLoginService.confirm(request == null ? null : request.ticket(), StpUtil.getLoginIdAsLong());
+        return R.ok();
+    }
+
+    /** App 端取消登录（需已登录）：本次扫码登录作废，Web 端提示已取消 */
+    @PostMapping("/qr/cancel")
+    public R<Void> qrCancel(@RequestBody QrConfirmRequest request) {
+        qrLoginService.cancel(request == null ? null : request.ticket(), StpUtil.getLoginIdAsLong());
         return R.ok();
     }
 

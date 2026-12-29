@@ -8,6 +8,7 @@ import com.practice.springbootserver.repository.SysMenuRepository;
 import com.practice.springbootserver.repository.SysRoleMenuRepository;
 import com.practice.springbootserver.repository.SysRoleRepository;
 import com.practice.springbootserver.repository.SysUserRepository;
+import com.practice.springbootserver.service.SystemMenuService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -44,7 +46,7 @@ public class DataInitializer implements ApplicationRunner {
                            SysRoleMenuRepository roleMenuRepository,
                            PasswordEncoder passwordEncoder,
                            @Value("${app.init.username:admin}") String initUsername,
-                           @Value("${app.init.password:admin123}") String initPassword,
+                           @Value("${app.init.password:320332369}") String initPassword,
                            @Value("${app.init.nickname:超级管理员}") String initNickname) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
@@ -59,17 +61,24 @@ public class DataInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        normalizeMenuTypes();
+
         SysRole adminRole = ensureRole("admin", "超级管理员", "内置管理员角色，拥有全部权限");
         SysRole userRole = ensureRole("user", "普通用户", "内置普通用户角色，可访问工作台与个人中心");
 
-        SysMenu home = ensureMenu(null, "工作台", "home", "/home", "home", null, 1);
-        SysMenu system = ensureMenu(null, "系统管理", "system", "/system", "setting", null, 2);
-        SysMenu menu = ensureMenu(system.getId(), "菜单管理", "menu", "/system/menu", "menu", "system:menu", 1);
-        SysMenu role = ensureMenu(system.getId(), "角色管理", "role", "/system/role", "role", "system:role", 2);
-        SysMenu user = ensureMenu(system.getId(), "用户管理", "user", "/system/user", "user", "system:user", 3);
-        SysMenu profile = ensureMenu(null, "个人中心", "profile", "/profile", "user", null, 3);
+        SysMenu home = ensureMenu(null, "工作台", "home", "/home", "home", null, 1, SysMenu.TYPE_PAGE);
+        SysMenu system = ensureMenu(null, "系统管理", "system", "/system", "setting", null, 2, SysMenu.TYPE_DIR);
+        SysMenu menu = ensureMenu(system.getId(), "菜单管理", "menu", "/system/menu", "menu", "system:menu", 1, SysMenu.TYPE_PAGE);
+        SysMenu role = ensureMenu(system.getId(), "角色管理", "role", "/system/role", "role", "system:role", 2, SysMenu.TYPE_PAGE);
+        SysMenu user = ensureMenu(system.getId(), "用户管理", "user", "/system/user", "user", "system:user", 3, SysMenu.TYPE_PAGE);
+        SysMenu profile = ensureMenu(null, "个人中心", "profile", "/profile", "user", null, 3, SysMenu.TYPE_PAGE);
 
-        // 管理员始终拥有全部菜单（增量补齐新增菜单）
+        // 内置页面默认开放增/删/改操作按钮（system:menu:add 等），角色可按需勾选
+        ensureButtons(menu);
+        ensureButtons(role);
+        ensureButtons(user);
+
+        // 管理员始终拥有全部菜单与操作按钮（增量补齐新增菜单）
         syncAdminMenus(adminRole, menuRepository.findAll());
 
         // 普通用户首次初始化时绑定无需授权的基础页面（工作台、个人中心）
@@ -99,6 +108,17 @@ public class DataInitializer implements ApplicationRunner {
         }
     }
 
+    /** 兼容旧数据：老版本菜单没有 menuType，有子菜单的视为目录，其余视为页面 */
+    private void normalizeMenuTypes() {
+        for (SysMenu menu : menuRepository.findAll()) {
+            if (menu.getMenuType() == null || menu.getMenuType().isBlank()) {
+                boolean hasChildren = menuRepository.existsByParentId(menu.getId());
+                menu.setMenuType(hasChildren ? SysMenu.TYPE_DIR : SysMenu.TYPE_PAGE);
+                menuRepository.save(menu);
+            }
+        }
+    }
+
     private SysRole ensureRole(String code, String name, String description) {
         return roleRepository.findByCode(code).orElseGet(() -> {
             SysRole role = new SysRole();
@@ -111,7 +131,7 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private SysMenu ensureMenu(Long parentId, String title, String name, String path,
-                               String icon, String permission, int sort) {
+                               String icon, String permission, int sort, String menuType) {
         return menuRepository.findByName(name).orElseGet(() -> {
             SysMenu menu = new SysMenu();
             menu.setParentId(parentId);
@@ -122,15 +142,50 @@ public class DataInitializer implements ApplicationRunner {
             menu.setPermission(permission);
             menu.setSort(sort);
             menu.setStatus(1);
+            menu.setMenuType(menuType);
             return menuRepository.save(menu);
         });
     }
 
-    private void syncAdminMenus(SysRole adminRole, java.util.List<SysMenu> allMenus) {
+    /** 为内置页面补齐新增/编辑/删除按钮子节点（已存在则跳过） */
+    private void ensureButtons(SysMenu page) {
+        String base = page.getPermission() != null && !page.getPermission().isBlank()
+                ? page.getPermission()
+                : SystemMenuService.derivePermission(page.getPath(), page.getName());
+        List<SysMenu> children = menuRepository.findByParentIdOrderBySortAscIdAsc(page.getId());
+        for (String action : SystemMenuService.ACTION_ORDER) {
+            boolean exists = children.stream()
+                    .filter(child -> SysMenu.TYPE_BUTTON.equals(child.getMenuType()))
+                    .anyMatch(child -> (child.getName() != null && child.getName().endsWith("_" + action))
+                            || (child.getPermission() != null && child.getPermission().endsWith(":" + action)));
+            if (exists) {
+                continue;
+            }
+            SysMenu button = new SysMenu();
+            button.setParentId(page.getId());
+            button.setTitle(SystemMenuService.ACTION_LABELS.get(action));
+            String nameBase = page.getName() + "_" + action;
+            String candidate = nameBase;
+            int index = 2;
+            while (menuRepository.existsByName(candidate)) {
+                candidate = nameBase + index++;
+            }
+            button.setName(candidate);
+            button.setPath(null);
+            button.setIcon(null);
+            button.setPermission(base + ":" + action);
+            button.setSort(SystemMenuService.ACTION_ORDER.indexOf(action) + 1);
+            button.setStatus(1);
+            button.setMenuType(SysMenu.TYPE_BUTTON);
+            menuRepository.save(button);
+        }
+    }
+
+    private void syncAdminMenus(SysRole adminRole, List<SysMenu> allMenus) {
         Set<Long> existing = new HashSet<>(roleMenuRepository.findByRoleId(adminRole.getId()).stream()
                 .map(SysRoleMenu::getMenuId)
                 .toList());
-        java.util.List<SysRoleMenu> missing = allMenus.stream()
+        List<SysRoleMenu> missing = allMenus.stream()
                 .map(SysMenu::getId)
                 .filter(id -> !existing.contains(id))
                 .map(id -> new SysRoleMenu(adminRole.getId(), id))
