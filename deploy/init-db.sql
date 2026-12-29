@@ -1,10 +1,7 @@
 -- =============================================================
 -- practice-web 一键初始化数据库脚本（MySQL 8）
 --
--- 推荐用法（自动读取后端连接配置并替换库名，见 HELP.md「部署」章节）：
---   Windows：.\deploy\init-db.ps1
---
--- 直接使用本 SQL（默认创建并使用 practice_web 库）：
+-- 用法（默认创建并使用 practice_web 库）：
 --   Linux / macOS：
 --     mysql --default-character-set=utf8mb4 -h 127.0.0.1 -u root -p < deploy/init-db.sql
 --   Windows cmd（PowerShell 不支持 < 重定向）：
