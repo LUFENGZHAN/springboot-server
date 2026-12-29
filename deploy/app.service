@@ -1,0 +1,24 @@
+# systemd 托管配置：开机自启、进程崩溃自动拉起，日志进 journalctl
+# 放到服务器 /etc/systemd/system/app.service，按实际路径修改 WorkingDirectory 和 java 路径
+# 常用命令：
+#   sudo systemctl restart app      重启
+#   sudo systemctl status app       查看状态
+#   sudo systemctl stop app         停止
+#   sudo journalctl -u app -f       实时看日志
+[Unit]
+Description=springboot-server (app.jar)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/app
+# 用 `which java` 查到实际路径后替换，例如 /usr/bin/java
+ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /opt/app/app.jar
+Restart=on-failure
+RestartSec=5
+# 被 systemctl stop 正常停止时（SIGTERM 退出码 143）不算失败
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

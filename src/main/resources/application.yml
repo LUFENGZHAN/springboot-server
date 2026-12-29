@@ -12,10 +12,11 @@ spring:
     hibernate:
       # 应用启动时自动建表/补字段；执行过 deploy/init-db.sql 手工建表后可改为 validate 仅校验结构
       ddl-auto: update
-    show-sql: true
+    # 关闭控制台带 "Hibernate:" 前缀的多行 SQL 打印，改由下方 logging 输出为单行
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
   data:
     redis:
       host: ${REDIS_HOST}
@@ -61,3 +62,11 @@ app:
     dir: ./uploads
     # 对外访问路径前缀（映射到上传目录；接口返回时按当前请求地址补全为完整 URL）
     url-prefix: /uploads
+
+# 日志配置：只把 SQL 调成 DEBUG 单行输出，其余（含报错堆栈）保持 Spring Boot 默认级别
+logging:
+  level:
+    # 每条 SQL 一行，不带 "Hibernate: " 前缀
+    org.hibernate.SQL: debug
+    # 需要排查 SQL 参数绑定（? 对应的值）时取消注释
+    # org.hibernate.orm.jdbc.bind: trace

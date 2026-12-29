@@ -44,3 +44,13 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
 }
+
+// 可执行包固定输出为 build/libs/app.jar
+tasks.bootJar {
+    archiveFileName.set("app.jar")
+}
+
+// 不再生成多余的 -plain.jar（仅含业务类的普通 jar）
+tasks.jar {
+    enabled = false
+}

@@ -3,6 +3,7 @@ package com.practice.springbootserver.common;
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.exception.NotPermissionException;
 import cn.dev33.satoken.exception.NotRoleException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -20,10 +21,16 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<R<Void>> handleBusiness(BusinessException e) {
+    public ResponseEntity<R<Void>> handleBusiness(BusinessException e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.resolve(e.getCode());
         if (status == null || !status.isError()) {
+            
             status = HttpStatus.BAD_REQUEST;
+        }
+        if (status.is5xxServerError()) {
+            log.error("业务异常 {} {} -> code={}, message={}", request.getMethod(), request.getRequestURI(), e.getCode(), e.getMessage(), e);
+        } else {
+            log.warn("业务异常 {} {} -> code={}, message={}", request.getMethod(), request.getRequestURI(), e.getCode(), e.getMessage());
         }
         return ResponseEntity.status(status).body(R.error(e.getCode(), e.getMessage()));
     }
@@ -62,30 +69,35 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({NotPermissionException.class, NotRoleException.class})
-    public ResponseEntity<R<Void>> handleNoPermission(Exception e) {
+    public ResponseEntity<R<Void>> handleNoPermission(Exception e, HttpServletRequest request) {
+        log.warn("无操作权限 {} {} -> {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(R.error(403, "没有操作权限"));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<R<Void>> handleUnreadable(HttpMessageNotReadableException e) {
+    public ResponseEntity<R<Void>> handleUnreadable(HttpMessageNotReadableException e, HttpServletRequest request) {
+        log.warn("请求参数格式错误 {} {} -> {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "请求参数格式错误"));
     }
 
     /** 上传文件超过 spring.servlet.multipart.max-file-size / max-request-size */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<R<Void>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+    public ResponseEntity<R<Void>> handleMaxUploadSize(MaxUploadSizeExceededException e, HttpServletRequest request) {
+        log.warn("上传文件过大 {} {} -> {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "上传文件过大，请压缩后重试"));
     }
 
     /** multipart 请求缺少 file 字段 */
     @ExceptionHandler(MissingServletRequestPartException.class)
-    public ResponseEntity<R<Void>> handleMissingPart(MissingServletRequestPartException e) {
+    public ResponseEntity<R<Void>> handleMissingPart(MissingServletRequestPartException e, HttpServletRequest request) {
+        log.warn("缺少上传文件字段 {} {} -> {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "请选择要上传的文件"));
     }
 
     /** 其他 multipart 解析异常（如非 multipart 请求） */
     @ExceptionHandler(MultipartException.class)
-    public ResponseEntity<R<Void>> handleMultipart(MultipartException e) {
+    public ResponseEntity<R<Void>> handleMultipart(MultipartException e, HttpServletRequest request) {
+        log.warn("文件上传请求格式错误 {} {} -> {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "文件上传请求格式错误"));
     }
 
