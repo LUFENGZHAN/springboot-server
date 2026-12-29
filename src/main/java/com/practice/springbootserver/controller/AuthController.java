@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -90,6 +91,12 @@ public class AuthController {
         return R.ok(authService.profile());
     }
 
+    /** 上传并更新当前登录用户头像（需登录）：multipart/form-data，字段名 file，仅支持图片且不超过 5MB */
+    @PostMapping("/profile/avatar")
+    public R<UserInfoVO> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        return R.ok(authService.updateAvatar(file));
+    }
+
     @PostMapping("/logout")
     public R<Void> logout() {
         authService.logout();
@@ -97,8 +104,8 @@ public class AuthController {
     }
 
     /**
-     * 心跳检测：前端定时轮询登录态。token 已被新登录顶替或被踢下线时，
-     * 全局拦截器会在这里直接返回 401，前端据此实时退出到登录页
+     * 心跳检测：Web 端 / App 定时轮询登录态。被其他设备踢下线、账号被禁用/冻结/删除、
+     * 登录过期且刷新失败时，全局拦截器会在这里返回 401，调用方据此实时退出到登录页
      */
     @GetMapping("/heartbeat")
     public R<Void> heartbeat() {

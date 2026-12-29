@@ -3,12 +3,14 @@ package com.practice.springbootserver.config;
 import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
+import com.practice.springbootserver.service.FileStorageService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
@@ -16,8 +18,14 @@ import java.util.List;
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
+    private final FileStorageService fileStorageService;
+
+    public WebMvcConfig(FileStorageService fileStorageService) {
+        this.fileStorageService = fileStorageService;
+    }
+
     /**
-     * 全局登录校验：除登录接口、错误页、健康检查外，其余接口均需携带有效 token
+     * 全局登录校验：除登录接口、错误页、健康检查与已上传文件访问外，其余接口均需携带有效 token
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -29,7 +37,16 @@ public class WebMvcConfig implements WebMvcConfigurer {
                     StpUtil.checkLogin();
                 }))
                 .addPathPatterns("/**")
-                .excludePathPatterns("/auth/login", "/auth/refresh", "/auth/register", "/auth/qr/create", "/auth/qr/status", "/error", "/favicon.ico", "/actuator/**");
+                .excludePathPatterns("/auth/login", "/auth/refresh", "/auth/register", "/auth/qr/create", "/auth/qr/status", "/ws", "/error", "/favicon.ico", "/actuator/**", fileStorageService.urlPrefix() + "/**");
+    }
+
+    /**
+     * 上传文件静态访问映射：/uploads/** -> 本地上传目录（头像等图片可直接通过 URL 访问）
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        registry.addResourceHandler(fileStorageService.urlPrefix() + "/**")
+                .addResourceLocations(fileStorageService.rootUri());
     }
 
     /**

@@ -22,6 +22,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("cn.dev33:sa-token-spring-boot4-starter:1.46.0")
     implementation("cn.dev33:sa-token-redis-template:1.46.0")
     // 仅引入密码加密模块（BCrypt），不启用 Spring Security 过滤器链

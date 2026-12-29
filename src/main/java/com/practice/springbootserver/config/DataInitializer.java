@@ -72,6 +72,8 @@ public class DataInitializer implements ApplicationRunner {
         SysMenu role = ensureMenu(system.getId(), "角色管理", "role", "/system/role", "role", "system:role", 2, SysMenu.TYPE_PAGE);
         SysMenu user = ensureMenu(system.getId(), "用户管理", "user", "/system/user", "user", "system:user", 3, SysMenu.TYPE_PAGE);
         SysMenu profile = ensureMenu(null, "个人中心", "profile", "/profile", "user", null, 3, SysMenu.TYPE_PAGE);
+        // 文件上传页面：权限标识 files，授权后可见可访问，并允许调用 /files/upload
+        ensureMenu(null, "文件上传", "files", "/files", "upload", "files", 3, SysMenu.TYPE_PAGE);
 
         // 内置页面默认开放增/删/改操作按钮（system:menu:add 等），角色可按需勾选
         ensureButtons(menu);

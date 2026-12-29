@@ -5,6 +5,7 @@ import cn.dev33.satoken.stp.SaTokenInfo;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import com.practice.springbootserver.common.BusinessException;
+import com.practice.springbootserver.dto.FileVO;
 import com.practice.springbootserver.dto.LoginRequest;
 import com.practice.springbootserver.dto.LoginResponse;
 import com.practice.springbootserver.dto.RegisterRequest;
@@ -19,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
 
@@ -32,6 +34,7 @@ public class AuthService {
     private final OnlineSessionService onlineSessionService;
     private final RbacService rbacService;
     private final RefreshTokenService refreshTokenService;
+    private final FileStorageService fileStorageService;
 
     /**
      * 账号密码登录：校验通过后由 Sa-Token 签发 token（存入 Redis，支持多端在线与踢人下线）
@@ -148,6 +151,25 @@ public class AuthService {
             StpUtil.logout();
             throw new BusinessException(HttpStatus.FORBIDDEN.value(), "账号已被禁用，请联系管理员");
         }
+        return rbacService.buildUserInfo(user);
+    }
+
+    /**
+     * 上传并更新当前登录用户头像（仅支持常见图片格式，不超过 5MB），旧的本地上传头像文件会被清理
+     */
+    @Transactional
+    public UserInfoVO updateAvatar(MultipartFile file) {
+        long userId = StpUtil.getLoginIdAsLong();
+        SysUser user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED.value(), "登录用户不存在，请重新登录"));
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN.value(), "账号已被禁用，请联系管理员");
+        }
+        FileVO stored = fileStorageService.storeImage(file);
+        String oldAvatar = user.getAvatar();
+        user.setAvatar(stored.url());
+        userRepository.save(user);
+        fileStorageService.deleteByUrl(oldAvatar);
         return rbacService.buildUserInfo(user);
     }
 

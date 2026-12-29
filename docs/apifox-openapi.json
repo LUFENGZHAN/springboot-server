@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "practice-web 后台接口（springboot-server）",
-    "description": "practice-web 管理后台服务端 REST API：账号密码登录、扫码登录、自助注册、在线会话管理、RBAC 用户 / 角色 / 菜单管理。\n\n统一响应结构为 { code, msg, data }：成功 HTTP 200 + code=200；参数或业务校验失败 HTTP 400 + code=400；未登录 / 过期 / 被顶替 / 被踢下线 HTTP 401 + code=401；无权限或账号被禁用 HTTP 403 + code=403；服务器异常 HTTP 500 + code=500。\n\n除标记为免登录的接口外，均需在请求头携带 Authorization: Bearer <tokenValue>。",
+    "description": "practice-web 管理后台服务端 REST API：账号密码登录、扫码登录、自助注册、在线会话管理、RBAC 用户 / 角色 / 菜单管理、文件上传（通用文件与头像）。\n\n统一响应结构为 { code, msg, data }：成功 HTTP 200 + code=200；参数或业务校验失败 HTTP 400 + code=400；未登录 / 登录过期 / 会话被踢下线 HTTP 401 + code=401；无权限或账号被禁用 HTTP 403 + code=403；服务器异常 HTTP 500 + code=500。\n\n除标记为免登录的接口（含静态文件访问 /uploads/**）外，均需在请求头携带 Authorization: Bearer <tokenValue>。",
     "version": "0.0.1-SNAPSHOT"
   },
   "servers": [
@@ -14,19 +14,23 @@
   "tags": [
     {
       "name": "认证与会话",
-      "description": "登录、注册、扫码登录、个人信息、心跳与在线会话管理（/auth）"
+      "description": "登录、注册、扫码登录、个人信息与头像上传、心跳与在线会话管理（/auth）"
     },
     {
       "name": "用户管理",
-      "description": "系统用户分页查询与增删改、重置密码（需 system:user 权限）"
+      "description": "系统用户分页查询与增删改、重置密码（查看需 system:user，增/改/删分别需 system:user:add / edit / delete）"
     },
     {
       "name": "角色管理",
-      "description": "角色列表、下拉选项、增删改与菜单授权（需 system:role 权限）"
+      "description": "角色列表、下拉选项、增删改与菜单授权（查看需 system:role，增/改/删分别需 system:role:add / edit / delete）"
     },
     {
       "name": "菜单管理",
-      "description": "菜单/权限资源树与增删改（需 system:menu 权限）"
+      "description": "菜单/权限资源树与增删改（查看需 system:menu 或 system:role，增/改/删分别需 system:menu:add / edit / delete）"
+    },
+    {
+      "name": "文件上传",
+      "description": "通用文件上传、头像上传与上传文件静态访问（/files、/uploads/**）"
     }
   ],
   "security": [
@@ -39,7 +43,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "账号密码登录",
-        "description": "校验账号与密码（BCrypt），成功后由 Sa-Token 签发 token（存 Redis，默认 7 天有效）。\n\n注意：服务为单端在线（is-concurrent=false），本次登录会使该账号此前的会话立即失效。",
+        "description": "校验账号与密码（BCrypt），成功后由 Sa-Token 签发 token（存 Redis，默认 7 天有效）。\n\n服务支持多端在线（is-concurrent=true）：PC、App 等不同终端可同时登录，本次登录不会使该账号此前的会话失效，各会话可在 /auth/sessions 中查看并单独下线。",
         "operationId": "login",
         "security": [],
         "requestBody": {
@@ -83,7 +87,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "无感刷新登录态",
-        "description": "免登录。用登录时返回的一次性 refreshToken（有效期 30 天）换取新的 token 与 refreshToken：旧 refreshToken 使用后立即失效，新 token 与原登录为同一设备类型。\n\nApp 端在携带 token 的接口返回 401（登录过期 / 凭证无效）时静默调用并自动重试原请求；退出登录 / 被踢下线 / 被顶下线 / 账号禁用 / 重置密码后刷新凭证会被服务端吊销，此时返回 401 需重新登录。",
+        "description": "免登录。用登录时返回的一次性 refreshToken（有效期 30 天）换取新的 token 与 refreshToken：旧 refreshToken 使用后立即失效，新 token 与原登录为同一设备类型。\n\nApp 端在携带 token 的接口返回 401（登录过期 / 凭证无效）时静默调用并自动重试原请求；退出登录 / 被踢下线 / 账号禁用 / 重置密码后对应端的刷新凭证会被服务端吊销，此时返回 401 需重新登录。",
         "operationId": "refresh",
         "security": [],
         "requestBody": {
@@ -168,7 +172,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "生成扫码登录二维码",
-        "description": "免登录。在 Redis 中创建扫码登录 ticket（有效期 120 秒，状态 WAITING），返回给 Web 端展示二维码内容，供 App 扫码解析。",
+        "description": "免登录。在 Redis 中创建扫码登录 ticket（有效期 120 秒，状态 WAITING），返回给 Web 端展示二维码内容，供 App 扫码解析。App 扫码后先调用 /auth/qr/scan 上报，再调用 /auth/qr/confirm 确认或 /auth/qr/cancel 取消。",
         "operationId": "qrCreate",
         "security": [],
         "responses": {
@@ -192,7 +196,7 @@
       "get": {
         "tags": ["认证与会话"],
         "summary": "轮询扫码登录状态",
-        "description": "免登录。Web 端定时轮询：\n- WAITING：待 App 扫码确认\n- CONFIRMED：已确认，响应携带 tokenName / tokenValue / expiresIn / user，服务端同时删除 ticket（一次性有效）\n- EXPIRED：ticket 不存在、已被消费或超过 120 秒\n\n注意：确认时会为 Web 端签发新 token，因单端在线会把已扫码确认的 App 端会话顶下线。",
+        "description": "免登录。Web 端定时轮询：\n- WAITING：待 App 扫码\n- SCANNED：App 已扫码，待确认\n- CONFIRMED：已确认，响应携带 tokenName / tokenValue / expiresIn / user，服务端同时删除 ticket（一次性有效）\n- CANCELED：App 端已取消，本次登录作废\n- EXPIRED：ticket 不存在、已被消费或超过 120 秒\n\n注意：确认时只会为 Web 端签发新 token，App 端已登录会话保持在线（支持多端在线）。",
         "operationId": "qrStatus",
         "security": [],
         "parameters": [
@@ -233,7 +237,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "App 端扫码确认登录",
-        "description": "需登录（携带 App 当前已登录账号的 token）。将 ticket 标记为 CONFIRMED 并记录当前登录用户 ID；二维码过期或已确认会返回 400。",
+        "description": "需登录（携带 App 当前已登录账号的 token）。需先调用 /auth/qr/scan 上报扫码，再调用本接口将 ticket 标记为 CONFIRMED 并记录当前登录用户 ID；仅本人扫描的二维码可确认（否则 403）；二维码过期、未扫描、已确认或已取消返回 400。",
         "operationId": "qrConfirm",
         "requestBody": {
           "required": true,
@@ -271,6 +275,93 @@
         }
       }
     },
+    "/auth/qr/scan": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "App 端扫码上报",
+        "description": "需登录（携带 App 当前已登录账号的 token）。App 扫码解析出 ticket 后先调用本接口上报：状态变为 SCANNED（Web 端展示「已扫描，请在手机上确认」）并记录扫码用户，之后可调用 /auth/qr/confirm 确认登录或 /auth/qr/cancel 取消。重复扫码会刷新有效期（120 秒）；二维码过期、已确认或已取消返回 400。",
+        "operationId": "qrScan",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrConfirmRequest"
+              },
+              "example": {
+                "ticket": "8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上报成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/qr/cancel": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "App 端取消扫码登录",
+        "description": "需登录（携带 App 当前已登录账号的 token）。将已扫描且未确认的 ticket 标记为 CANCELED，本次登录作废（Web 端轮询返回 CANCELED）；仅本人扫描的二维码可取消（否则 403）；二维码已确认、已取消或已过期返回 400。",
+        "operationId": "qrCancel",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrConfirmRequest"
+              },
+              "example": {
+                "ticket": "8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取消成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
     "/auth/profile": {
       "get": {
         "tags": ["认证与会话"],
@@ -287,6 +378,56 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/profile/avatar": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "上传并更新当前登录用户头像",
+        "description": "需登录。multipart/form-data 上传，字段名 file；仅支持图片（jpg、jpeg、png、gif、webp、bmp），单个文件不超过 5MB。上传成功后保存到上传目录并更新当前用户的 avatar 字段（数据库存相对地址 /uploads/yyyy/MM/uuid.ext，访问时拼上服务地址即可），旧的本地上传头像文件会被清理。返回更新后的用户信息。",
+        "operationId": "uploadAvatar",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "头像图片文件（jpg / jpeg / png / gif / webp / bmp，不超过 5MB）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上传成功，返回更新后的用户信息（avatar 为新头像相对地址）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RUserInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -330,7 +471,7 @@
       "get": {
         "tags": ["认证与会话"],
         "summary": "心跳/登录态检测",
-        "description": "前端定时轮询。token 正常时返回 200；token 过期、被顶替或被踢下线时由全局拦截器返回 401，前端据此退出到登录页。",
+        "description": "前端定时轮询。token 正常时返回 200；token 过期或被踢下线时由全局拦截器返回 401，前端据此退出到登录页。",
         "operationId": "heartbeat",
         "responses": {
           "200": {
@@ -356,7 +497,7 @@
       "get": {
         "tags": ["认证与会话"],
         "summary": "当前账号在线会话列表",
-        "description": "返回当前账号所有仍然有效的登录会话（按登录时间倒序），current 标识当前请求所在的会话。可用于展示多端登录情况并踢下线其他会话。",
+        "description": "返回当前账号所有仍然有效的登录会话（按登录时间倒序），支持 PC、App 等多端同时在线，current 标识当前请求所在的会话。可用于展示各端登录情况并踢指定会话下线。",
         "operationId": "sessions",
         "responses": {
           "200": {
@@ -382,7 +523,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "踢指定会话下线",
-        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。",
+        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。踢下线仅吊销目标设备类型的刷新凭证，不影响其他在线端。",
         "operationId": "kick",
         "requestBody": {
           "required": true,
@@ -487,7 +628,7 @@
       "post": {
         "tags": ["用户管理"],
         "summary": "新增用户",
-        "description": "需权限 system:user。账号 3-32 位字母/数字/下划线且唯一；密码 6-32 位（BCrypt 存储）；roleId 为空时默认分配普通用户角色（user）；status 传 0 表示禁用，其余按启用处理。",
+        "description": "需权限 system:user:add。账号 3-32 位字母/数字/下划线且唯一；密码 6-32 位（BCrypt 存储）；roleId 为空时默认分配普通用户角色（user）；status 传 0 表示禁用，其余按启用处理。",
         "operationId": "createUser",
         "requestBody": {
           "required": true,
@@ -537,7 +678,7 @@
       "put": {
         "tags": ["用户管理"],
         "summary": "编辑用户",
-        "description": "需权限 system:user。忽略 username / password；nickname、email 为空字符串时会清空；roleId 为空时保持原角色；不能修改当前登录账号或内置管理员（app.init.username）的角色与状态。若结果状态为禁用（0），会立即踢该用户下线。",
+        "description": "需权限 system:user:edit。忽略 username / password；nickname、email 为空字符串时会清空；roleId 为空时保持原角色；不能修改当前登录账号或内置管理员（app.init.username）的角色与状态。若结果状态为禁用（0），会立即踢该用户下线。",
         "operationId": "updateUser",
         "parameters": [
           {
@@ -595,7 +736,7 @@
       "delete": {
         "tags": ["用户管理"],
         "summary": "删除用户",
-        "description": "需权限 system:user。不能删除当前登录账号，也不能删除内置管理员账号；删除前会先踢该用户下线。",
+        "description": "需权限 system:user:delete。不能删除当前登录账号，也不能删除内置管理员账号；删除前会先踢该用户下线。",
         "operationId": "deleteUser",
         "parameters": [
           {
@@ -639,7 +780,7 @@
       "put": {
         "tags": ["用户管理"],
         "summary": "管理员重置用户密码",
-        "description": "需权限 system:user。新密码长度 6-32 位；若重置的是其他用户的密码，会立即将其踢下线。",
+        "description": "需权限 system:user:edit。新密码长度 6-32 位；若重置的是其他用户的密码，会立即将其踢下线。",
         "operationId": "resetUserPassword",
         "parameters": [
           {
@@ -723,7 +864,7 @@
       "post": {
         "tags": ["角色管理"],
         "summary": "新增角色",
-        "description": "需权限 system:role。code 需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线且唯一；name 必填且不超过 64 字符；menuIds 中不存在的菜单 ID 会被忽略。",
+        "description": "需权限 system:role:add。code 需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线且唯一；name 必填且不超过 64 字符；menuIds 中不存在的菜单 ID 会被忽略。",
         "operationId": "createRole",
         "requestBody": {
           "required": true,
@@ -801,7 +942,7 @@
       "put": {
         "tags": ["角色管理"],
         "summary": "编辑角色",
-        "description": "需权限 system:role。code 不可修改；内置角色（admin / user）的状态不会被修改；menuIds 为 null 时保持原授权，传数组时整体覆盖（空数组清空授权）。",
+        "description": "需权限 system:role:edit。code 不可修改；内置角色（admin / user）的状态不会被修改；menuIds 为 null 时保持原授权，传数组时整体覆盖（空数组清空授权）。",
         "operationId": "updateRole",
         "parameters": [
           {
@@ -859,7 +1000,7 @@
       "delete": {
         "tags": ["角色管理"],
         "summary": "删除角色",
-        "description": "需权限 system:role。内置角色（admin / user）不可删除；角色下仍有用户引用时不可删除，需先调整这些用户的角色。删除时同步清理角色-菜单关联。",
+        "description": "需权限 system:role:delete。内置角色（admin / user）不可删除；角色下仍有用户引用时不可删除，需先调整这些用户的角色。删除时同步清理角色-菜单关联。",
         "operationId": "deleteRole",
         "parameters": [
           {
@@ -930,7 +1071,7 @@
       "post": {
         "tags": ["菜单管理"],
         "summary": "新增菜单",
-        "description": "需权限 system:menu。校验：title 必填 ≤64 字符；name（路由名称）2-64 位字母开头，可含字母/数字/下划线/横线且唯一；path 可为空，非空时必须以 / 开头；parentId 为空表示顶级，非空时上级菜单必须存在；sort 默认 0；status 传 0 表示停用，其余按启用处理。",
+        "description": "需权限 system:menu:add。校验：title 必填 ≤64 字符；name（路由名称）2-64 位字母开头，可含字母/数字/下划线/横线且唯一；path 可为空，非空时必须以 / 开头；parentId 为空表示顶级，非空时上级菜单必须存在；sort 默认 0；status 传 0 表示停用，其余按启用处理。\n\npage=true（默认）表示页面：权限标识由访问路径自动生成（/system/user → system:user），actions 为勾选的操作权限（可选 add / edit / delete），系统自动在页面下维护对应的按钮子节点（权限为 页面权限:action）；page=false 表示目录：仅用于分组，不需要权限标识，也不处理 actions。",
         "operationId": "createMenu",
         "requestBody": {
           "required": true,
@@ -945,9 +1086,10 @@
                 "name": "dashboard",
                 "path": "/dashboard",
                 "icon": "chart",
-                "permission": null,
                 "sort": 4,
-                "status": 1
+                "status": 1,
+                "page": true,
+                "actions": ["add", "edit", "delete"]
               }
             }
           }
@@ -982,7 +1124,7 @@
       "put": {
         "tags": ["菜单管理"],
         "summary": "编辑菜单",
-        "description": "需权限 system:menu。校验规则同新增；另外上级菜单不能选择自身或其子孙菜单（防止成环）。",
+        "description": "需权限 system:menu:edit。校验规则同新增；另外上级菜单不能选择自身或其子孙菜单（防止成环）；已设为页面且存在非按钮子菜单时不能保存为页面（需先移除或调整子菜单）；操作按钮节点不可直接编辑（由所属页面统一维护）。",
         "operationId": "updateMenu",
         "parameters": [
           {
@@ -1009,9 +1151,10 @@
                 "name": "dashboard",
                 "path": "/dashboard",
                 "icon": "chart",
-                "permission": null,
                 "sort": 4,
-                "status": 1
+                "status": 1,
+                "page": true,
+                "actions": ["add", "edit", "delete"]
               }
             }
           }
@@ -1044,7 +1187,7 @@
       "delete": {
         "tags": ["菜单管理"],
         "summary": "删除菜单",
-        "description": "需权限 system:menu。存在子菜单时不可删除（需先删除子菜单）；删除时同步清理 sys_role_menu 中的关联记录。",
+        "description": "需权限 system:menu:delete。存在非按钮子菜单时不可删除（需先删除子菜单）；删除页面时会一并清理其操作按钮及角色关联记录；操作按钮节点不可直接删除；删除时同步清理 sys_role_menu 中的关联记录。",
         "operationId": "deleteMenu",
         "parameters": [
           {
@@ -1065,6 +1208,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/files/upload": {
+      "post": {
+        "tags": ["文件上传"],
+        "summary": "通用文件上传",
+        "description": "需登录且具备 files 权限（「文件上传」页面权限，角色在菜单管理中勾选「文件上传」后获得；admin 拥有 * 自动通过），否则返回 403。multipart/form-data 上传，字段名 file。允许扩展名：图片（jpg、jpeg、png、gif、webp、bmp）与常见文档/压缩包（pdf、doc、docx、xls、xlsx、ppt、pptx、txt、csv、md、zip、rar、7z）；单个文件不超过 10MB（5MB 图片上限仅用于头像上传）。\n\n文件保存到 ${app.upload.dir}（默认进程工作目录下 uploads/），按 yyyy/MM 分目录、UUID 重命名；返回的 url 为相对地址（如 /uploads/2026/12/xxx.png），可直接 GET 访问（/uploads/** 静态资源映射，免登录），跨域访问时需在 url 前拼接服务地址。",
+        "operationId": "uploadFile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "待上传文件（不超过 10MB）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上传成功，返回文件访问地址等信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RFile"
                 }
               }
             }
@@ -1110,7 +1303,7 @@
         }
       },
       "Unauthorized": {
-        "description": "未登录 / 登录过期 / 账号在其他设备登录 / 被强制下线（HTTP 401 + code 401）",
+        "description": "未登录 / 登录过期 / 会话被踢下线 / 账号被禁用或重置密码（HTTP 401 + code 401）",
         "content": {
           "application/json": {
             "schema": {
@@ -1368,11 +1561,19 @@
             "description": "侧边栏图标标识",
             "example": "chart"
           },
-          "permission": {
-            "type": "string",
-            "description": "权限标识（如 system:user），为空表示无需授权的页面",
-            "nullable": true,
-            "example": null
+          "page": {
+            "type": "boolean",
+            "description": "是否为页面：true（默认）表示页面，权限标识由访问路径自动生成（/system/user → system:user）并维护 actions 对应的按钮子节点；false 表示目录，仅用于分组、不需要权限标识",
+            "example": true
+          },
+          "actions": {
+            "type": "array",
+            "description": "页面勾选的操作权限（仅 page=true 生效）：add 新增 / edit 编辑 / delete 删除；系统自动在页面下维护对应按钮子节点（权限为 页面权限:action），未传或空数组表示不保留操作按钮",
+            "items": {
+              "type": "string",
+              "enum": ["add", "edit", "delete"]
+            },
+            "example": ["add", "edit", "delete"]
           },
           "sort": {
             "type": "integer",
@@ -1518,7 +1719,7 @@
           },
           "content": {
             "type": "string",
-            "description": "二维码内容，App 扫码后从中解析 ticket 并调用 /auth/qr/confirm",
+            "description": "二维码内容，App 扫码后从中解析 ticket，先调用 /auth/qr/scan 上报，再调用 /auth/qr/confirm 确认或 /auth/qr/cancel 取消",
             "example": "practice://qr-login?ticket=8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
           },
           "expiresIn": {
@@ -1535,8 +1736,8 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "WAITING 待扫码 / CONFIRMED 已确认 / EXPIRED 已过期",
-            "enum": ["WAITING", "CONFIRMED", "EXPIRED"],
+            "description": "WAITING 待扫码 / SCANNED 已扫描待确认 / CONFIRMED 已确认 / CANCELED App 已取消 / EXPIRED 已过期",
+            "enum": ["WAITING", "SCANNED", "CONFIRMED", "CANCELED", "EXPIRED"],
             "example": "WAITING"
           },
           "tokenName": {
@@ -1715,6 +1916,12 @@
             "description": "上级菜单 ID，顶级为 null",
             "example": null
           },
+          "menuType": {
+            "type": "string",
+            "description": "菜单类型：DIR 目录 / PAGE 页面 / BUTTON 操作按钮",
+            "enum": ["DIR", "PAGE", "BUTTON"],
+            "example": "PAGE"
+          },
           "title": {
             "type": "string",
             "example": "系统管理"
@@ -1738,8 +1945,8 @@
           "permission": {
             "type": "string",
             "nullable": true,
-            "description": "权限标识，为空表示无需授权",
-            "example": null
+            "description": "权限标识：页面由访问路径自动生成（如 system:user），操作按钮为 页面权限:action（如 system:user:add），目录为 null",
+            "example": "system:user"
           },
           "sort": {
             "type": "integer",
@@ -1755,6 +1962,34 @@
             "items": {
               "$ref": "#/components/schemas/Menu"
             }
+          }
+        }
+      },
+      "FileVO": {
+        "type": "object",
+        "description": "文件上传结果",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "相对访问地址（如 /uploads/2026/12/xxx.png），拼上服务地址即可直接访问；/uploads/** 静态资源免登录",
+            "example": "/uploads/2026/12/8f1c2a3b4d5e6f708192a3b4c5d6e7f8.png"
+          },
+          "name": {
+            "type": "string",
+            "description": "原始文件名",
+            "example": "avatar.png"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "文件大小（字节）",
+            "example": 20480
+          },
+          "contentType": {
+            "type": "string",
+            "nullable": true,
+            "description": "文件 MIME 类型",
+            "example": "image/png"
           }
         }
       },
@@ -1991,6 +2226,23 @@
           },
           "data": {
             "$ref": "#/components/schemas/Menu"
+          }
+        }
+      },
+      "RFile": {
+        "type": "object",
+        "description": "统一响应结构，data 为文件上传结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FileVO"
           }
         }
       }

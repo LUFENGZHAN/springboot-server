@@ -26,6 +26,7 @@ import java.util.List;
 public class OnlineSessionService {
 
     private final RefreshTokenService refreshTokenService;
+    private final WsSessionRegistry wsSessionRegistry;
 
     private static final String KEY_IP = "ip";
     private static final String KEY_DEVICE = "device";
@@ -70,9 +71,12 @@ public class OnlineSessionService {
                 // 会话已失效时忽略，继续处理其他会话
             }
             String userAgent = readString(tokenSession, KEY_USER_AGENT);
-            String device = readString(tokenSession, KEY_DEVICE);
+            // 每次按最新 UA 规则解析设备名称，规则更新后旧会话也能立即显示新名称
+            String device = userAgent.isBlank()
+                    ? readString(tokenSession, KEY_DEVICE)
+                    : resolveDeviceLabel(userAgent);
             if (device.isEmpty()) {
-                device = resolveDeviceLabel(userAgent);
+                device = "未知设备";
             }
             long loginAt = readLong(tokenSession, KEY_LOGIN_AT, terminal.getCreateTime());
             result.add(new SessionVO(
@@ -105,11 +109,19 @@ public class OnlineSessionService {
         if (!String.valueOf(targetLoginId).equals(String.valueOf(StpUtil.getLoginId()))) {
             throw new BusinessException(HttpStatus.FORBIDDEN.value(), "无权操作该会话");
         }
+        // 踢人前先取出目标会话的设备类型，仅吊销该端刷新凭证，不影响其他在线端
+        String targetDeviceType = findDeviceType(String.valueOf(targetLoginId), tokenValue);
         StpUtil.kickoutByTokenValue(tokenValue);
+        // 若目标设备正保持 WebSocket 连接，立即推送 KICK_OUT 通知并断开，实现即时强制下线
+        wsSessionRegistry.pushKickOut(tokenValue, "你已被其他设备下线，请重新登录");
         // 被踢下线的端不得再用 refreshToken 静默恢复
         Long targetUserId = parseUserId(targetLoginId);
         if (targetUserId != null) {
-            refreshTokenService.revoke(targetUserId);
+            if (targetDeviceType != null && !targetDeviceType.isBlank()) {
+                refreshTokenService.revokeByDevice(targetUserId, targetDeviceType);
+            } else {
+                refreshTokenService.revoke(targetUserId);
+            }
         }
     }
 
@@ -122,6 +134,19 @@ public class OnlineSessionService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private String findDeviceType(String loginId, String tokenValue) {
+        List<SaTerminalInfo> terminals = StpUtil.getTerminalListByLoginId(loginId);
+        if (terminals == null) {
+            return null;
+        }
+        for (SaTerminalInfo terminal : terminals) {
+            if (tokenValue.equals(terminal.getTokenValue())) {
+                return terminal.getDeviceType();
+            }
+        }
+        return null;
     }
 
     private Object findLoginId(String tokenValue) {
@@ -204,7 +229,9 @@ public class OnlineSessionService {
         }
 
         String browser;
-        if (ua.contains("edg/")) {
+        if (ua.contains("practiceapp")) {
+            browser = "Practice App";
+        } else if (ua.contains("edg/")) {
             browser = "Edge";
         } else if (ua.contains("opr/") || ua.contains("opera")) {
             browser = "Opera";

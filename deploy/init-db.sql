@@ -1,9 +1,8 @@
 -- =============================================================
 -- practice-web 一键初始化数据库脚本（MySQL 8）
 --
--- 推荐用法（会自动读取后端连接配置并替换库名，见 HELP.md「部署」章节）：
---   Windows：双击 deploy\init-db.bat，或执行 .\deploy\init-db.ps1
---   Linux / macOS：bash deploy/init-db.sh
+-- 推荐用法（自动读取后端连接配置并替换库名，见 HELP.md「部署」章节）：
+--   Windows：.\deploy\init-db.ps1
 --
 -- 直接使用本 SQL（默认创建并使用 practice_web 库）：
 --   Linux / macOS：
@@ -29,7 +28,7 @@ CREATE DATABASE IF NOT EXISTS `practice_web`
 USE `practice_web`;
 
 -- -------------------------------------------------------------
--- 表结构（与 src/main/resources/db/schema.sql 保持一致）
+-- 表结构（与实体定义保持一致）
 -- -------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS `sys_user`
@@ -105,11 +104,12 @@ INSERT IGNORE INTO `sys_role` (`code`, `name`, `description`, `status`, `created
 VALUES ('admin', '超级管理员', '内置管理员角色，拥有全部权限', 1, NOW(), NOW()),
        ('user', '普通用户', '内置普通用户角色，可访问工作台与个人中心', 1, NOW(), NOW());
 
--- 2. 顶级菜单：工作台（页面）、系统管理（目录）、个人中心（页面）
+-- 2. 顶级菜单：工作台（页面）、系统管理（目录）、个人中心（页面）、文件上传（页面）
 INSERT IGNORE INTO `sys_menu` (`parent_id`, `menu_type`, `title`, `name`, `path`, `icon`, `permission`, `sort`, `status`, `created_at`, `updated_at`)
 VALUES (NULL, 'PAGE', '工作台', 'home', '/home', 'home', NULL, 1, 1, NOW(), NOW()),
        (NULL, 'DIR', '系统管理', 'system', '/system', 'setting', NULL, 2, 1, NOW(), NOW()),
-       (NULL, 'PAGE', '个人中心', 'profile', '/profile', 'user', NULL, 3, 1, NOW(), NOW());
+       (NULL, 'PAGE', '个人中心', 'profile', '/profile', 'user', NULL, 3, 1, NOW(), NOW()),
+       (NULL, 'PAGE', '文件上传', 'files', '/files', 'upload', 'files', 3, 1, NOW(), NOW());
 
 -- 3. 系统管理下的页面菜单
 INSERT IGNORE INTO `sys_menu` (`parent_id`, `menu_type`, `title`, `name`, `path`, `icon`, `permission`, `sort`, `status`, `created_at`, `updated_at`)

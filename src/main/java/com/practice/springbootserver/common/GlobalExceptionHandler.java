@@ -10,6 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -66,6 +69,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<R<Void>> handleUnreadable(HttpMessageNotReadableException e) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "请求参数格式错误"));
+    }
+
+    /** 上传文件超过 spring.servlet.multipart.max-file-size / max-request-size */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<R<Void>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "上传文件过大，请压缩后重试"));
+    }
+
+    /** multipart 请求缺少 file 字段 */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<R<Void>> handleMissingPart(MissingServletRequestPartException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "请选择要上传的文件"));
+    }
+
+    /** 其他 multipart 解析异常（如非 multipart 请求） */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<R<Void>> handleMultipart(MultipartException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(R.error(400, "文件上传请求格式错误"));
     }
 
     @ExceptionHandler(Exception.class)
