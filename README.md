@@ -36,11 +36,7 @@ springboot-server
 └── application-secret.yml    # 若密码单独放此文件
 ```
 
-3. 上传并重启（一键）：
-
-```powershell
-.\gradlew.bat bootJar; scp .\build\libs\app.jar 用户名@服务器IP:/opt/app/app.jar; ssh 用户名@服务器IP "cd /opt/app && ./app.sh restart"
-```
+3. 在服务器上重启应用（见下方启停方式）。
 
 ### 启停方式一：脚本
 
