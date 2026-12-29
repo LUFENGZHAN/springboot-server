@@ -6,14 +6,18 @@ import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import com.practice.springbootserver.common.BusinessException;
 import com.practice.springbootserver.dto.LoginRequest;
 import com.practice.springbootserver.dto.LoginResponse;
+import com.practice.springbootserver.dto.RegisterRequest;
 import com.practice.springbootserver.dto.UserInfoVO;
+import com.practice.springbootserver.entity.SysRole;
 import com.practice.springbootserver.entity.SysUser;
+import com.practice.springbootserver.repository.SysRoleRepository;
 import com.practice.springbootserver.repository.SysUserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -22,8 +26,10 @@ import java.util.UUID;
 public class AuthService {
 
     private final SysUserRepository userRepository;
+    private final SysRoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final OnlineSessionService onlineSessionService;
+    private final RbacService rbacService;
 
     /**
      * 账号密码登录：校验通过后由 Sa-Token 签发 token（存入 Redis，支持多端在线与踢人下线）
@@ -57,8 +63,44 @@ public class AuthService {
                 tokenInfo.getTokenName(),
                 tokenInfo.getTokenValue(),
                 tokenInfo.getTokenTimeout(),
-                UserInfoVO.from(user)
+                rbacService.buildUserInfo(user)
         );
+    }
+
+    /**
+     * 自助注册：新账号默认分配普通用户角色（user），不自动登录，需返回登录页登录
+     */
+    @Transactional
+    public UserInfoVO register(RegisterRequest request) {
+        String username = request == null || request.username() == null ? "" : request.username().trim();
+        String password = request == null || request.password() == null ? "" : request.password();
+        String nickname = request == null || request.nickname() == null ? "" : request.nickname().trim();
+        if (!username.matches("^[a-zA-Z0-9_]{3,32}$")) {
+            throw new BusinessException("账号需为 3-32 位字母、数字或下划线");
+        }
+        if (password.length() < 6 || password.length() > 32) {
+            throw new BusinessException("密码长度需为 6-32 位");
+        }
+        if (nickname.isEmpty()) {
+            nickname = username;
+        }
+        if (nickname.length() > 64) {
+            throw new BusinessException("昵称不能超过 64 个字符");
+        }
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessException("账号已存在，请更换后重试");
+        }
+        SysRole defaultRole = roleRepository.findByCode(RbacService.ROLE_USER)
+                .orElseThrow(() -> new BusinessException("系统默认角色未初始化，请联系管理员"));
+
+        SysUser user = new SysUser();
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(password));
+        user.setNickname(nickname);
+        user.setRoleId(defaultRole.getId());
+        user.setStatus(1);
+        userRepository.save(user);
+        return rbacService.buildUserInfo(user);
     }
 
     public UserInfoVO profile() {
@@ -69,7 +111,7 @@ public class AuthService {
             StpUtil.logout();
             throw new BusinessException(HttpStatus.FORBIDDEN.value(), "账号已被禁用，请联系管理员");
         }
-        return UserInfoVO.from(user);
+        return rbacService.buildUserInfo(user);
     }
 
     public void logout() {

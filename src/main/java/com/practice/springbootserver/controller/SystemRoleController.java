@@ -1,0 +1,53 @@
+package com.practice.springbootserver.controller;
+
+import com.practice.springbootserver.common.R;
+import com.practice.springbootserver.dto.RoleOptionVO;
+import com.practice.springbootserver.dto.RoleSaveRequest;
+import com.practice.springbootserver.dto.RoleVO;
+import com.practice.springbootserver.service.SystemRoleService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/** 角色管理接口（权限校验在 Service 内完成） */
+@RestController
+@RequestMapping("/system/roles")
+@RequiredArgsConstructor
+public class SystemRoleController {
+
+    private final SystemRoleService roleService;
+
+    @GetMapping
+    public R<List<RoleVO>> list() {
+        return R.ok(roleService.list());
+    }
+
+    @GetMapping("/options")
+    public R<List<RoleOptionVO>> options() {
+        return R.ok(roleService.options());
+    }
+
+    @PostMapping
+    public R<RoleVO> create(@RequestBody RoleSaveRequest request) {
+        return R.ok(roleService.create(request));
+    }
+
+    @PutMapping("/{id}")
+    public R<RoleVO> update(@PathVariable Long id, @RequestBody RoleSaveRequest request) {
+        return R.ok(roleService.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public R<Void> delete(@PathVariable Long id) {
+        roleService.delete(id);
+        return R.ok();
+    }
+}

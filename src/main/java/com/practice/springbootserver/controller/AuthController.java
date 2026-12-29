@@ -4,16 +4,23 @@ import com.practice.springbootserver.common.R;
 import com.practice.springbootserver.dto.KickRequest;
 import com.practice.springbootserver.dto.LoginRequest;
 import com.practice.springbootserver.dto.LoginResponse;
+import com.practice.springbootserver.dto.QrConfirmRequest;
+import com.practice.springbootserver.dto.QrCreateVO;
+import com.practice.springbootserver.dto.QrStatusVO;
+import com.practice.springbootserver.dto.RegisterRequest;
 import com.practice.springbootserver.dto.SessionVO;
 import com.practice.springbootserver.dto.UserInfoVO;
 import com.practice.springbootserver.service.AuthService;
 import com.practice.springbootserver.service.OnlineSessionService;
+import com.practice.springbootserver.service.QrLoginService;
+import cn.dev33.satoken.stp.StpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -25,10 +32,36 @@ public class AuthController {
 
     private final AuthService authService;
     private final OnlineSessionService onlineSessionService;
+    private final QrLoginService qrLoginService;
 
     @PostMapping("/login")
     public R<LoginResponse> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         return R.ok(authService.login(request, httpRequest));
+    }
+
+    /** 自助注册（无需登录） */
+    @PostMapping("/register")
+    public R<UserInfoVO> register(@RequestBody RegisterRequest request) {
+        return R.ok(authService.register(request));
+    }
+
+    /** 生成扫码登录二维码（无需登录） */
+    @PostMapping("/qr/create")
+    public R<QrCreateVO> qrCreate() {
+        return R.ok(qrLoginService.create());
+    }
+
+    /** Web 端轮询二维码状态（无需登录），确认后一次性返回登录 token */
+    @GetMapping("/qr/status")
+    public R<QrStatusVO> qrStatus(@RequestParam(required = false) String ticket, HttpServletRequest httpRequest) {
+        return R.ok(qrLoginService.status(ticket, httpRequest));
+    }
+
+    /** App 端扫码后确认登录（需已登录）：携带当前登录账号的 token 调用 */
+    @PostMapping("/qr/confirm")
+    public R<Void> qrConfirm(@RequestBody QrConfirmRequest request) {
+        qrLoginService.confirm(request == null ? null : request.ticket(), StpUtil.getLoginIdAsLong());
+        return R.ok();
     }
 
     @GetMapping("/profile")
@@ -39,6 +72,15 @@ public class AuthController {
     @PostMapping("/logout")
     public R<Void> logout() {
         authService.logout();
+        return R.ok();
+    }
+
+    /**
+     * 心跳检测：前端定时轮询登录态。token 已被新登录顶替或被踢下线时，
+     * 全局拦截器会在这里直接返回 401，前端据此实时退出到登录页
+     */
+    @GetMapping("/heartbeat")
+    public R<Void> heartbeat() {
         return R.ok();
     }
 

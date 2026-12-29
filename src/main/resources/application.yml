@@ -31,12 +31,11 @@ sa-token:
   timeout: 604800
   # 不做活跃超时，-1 表示关闭
   active-timeout: -1
-  # 允许同一账号多端同时在线
-  is-concurrent: true
-  # 每次登录生成新的 token（不共享），便于按会话踢人下线
+  # 单端在线：同一账号只允许保留最新一次登录，重新登录会立即把之前的会话顶下线
+  # （旧端请求 / 心跳时返回 401，提示「账号已在其他设备登录」并由前端自动退出）
+  is-concurrent: false
+  # 每次登录生成新的 token（不共享），便于区分不同登录的会话
   is-share: false
-  # 同账号最多保留的登录端数量（超出时自动顶掉最早的）
-  max-login-count: 10
   # 只从请求头读取 token，不读写 Cookie / 请求体
   is-read-header: true
   is-read-cookie: false

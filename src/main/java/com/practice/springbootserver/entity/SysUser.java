@@ -44,6 +44,10 @@ public class SysUser {
     @Column(nullable = false)
     private Integer status = 1;
 
+    /** 所属角色 ID（关联 sys_role.id），新注册用户默认为普通用户角色 */
+    @Column(name = "role_id")
+    private Long roleId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
