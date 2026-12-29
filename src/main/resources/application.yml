@@ -10,6 +10,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
+      # 应用启动时自动建表/补字段；执行过 db/schema.sql 后可改为 validate 仅校验结构
       ddl-auto: update
     show-sql: true
     properties:
@@ -21,3 +22,32 @@ spring:
       port: 6379
       database: 0
       password: ${REDIS_PASSWORD}
+
+# Sa-Token 鉴权配置（Token 存在 Redis，请求头 Authorization: Bearer <token>）
+sa-token:
+  token-name: Authorization
+  token-prefix: Bearer
+  # token 有效期：7 天（单位：秒）
+  timeout: 604800
+  # 不做活跃超时，-1 表示关闭
+  active-timeout: -1
+  # 允许同一账号多端同时在线
+  is-concurrent: true
+  # 每次登录生成新的 token（不共享），便于按会话踢人下线
+  is-share: false
+  # 同账号最多保留的登录端数量（超出时自动顶掉最早的）
+  max-login-count: 10
+  # 只从请求头读取 token，不读写 Cookie / 请求体
+  is-read-header: true
+  is-read-cookie: false
+  is-read-body: false
+  is-log: false
+  is-print: false
+
+# 业务配置
+app:
+  init:
+    # 首次启动自动创建的管理员账号（数据库不存在该账号时生效）
+    username: admin
+    password: admin123
+    nickname: 超级管理员
