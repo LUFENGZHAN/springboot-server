@@ -12,9 +12,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -36,6 +39,7 @@ public class SystemMenuService {
 
     private final SysMenuRepository menuRepository;
     private final SysRoleMenuRepository roleMenuRepository;
+    private final RbacService rbacService;
 
     @Transactional(readOnly = true)
     public List<MenuVO> tree() {
@@ -48,6 +52,51 @@ public class SystemMenuService {
                 .filter(menu -> menu.getParentId() == null)
                 .map(menu -> build(menu, byParent))
                 .toList();
+    }
+
+    /**
+     * 当前登录用户可见的菜单树（远程路由用）：仅启用状态的非按钮菜单，按 sort、id 升序；
+     * 管理员可见全部，普通用户仅见无需权限标识的菜单与已授权限的页面；
+     * 子页面全部不可见的目录自动隐藏
+     */
+    @Transactional(readOnly = true)
+    public List<MenuVO> currentUserTree() {
+        long userId = StpUtil.getLoginIdAsLong();
+        List<String> owned = rbacService.getPermissionCodes(userId);
+        boolean allPermission = owned.contains(RbacService.ALL_PERMISSION);
+        List<SysMenu> visible = menuRepository.findAllByOrderBySortAscIdAsc().stream()
+                .filter(menu -> Integer.valueOf(1).equals(menu.getStatus()))
+                .filter(menu -> !SysMenu.TYPE_BUTTON.equals(menu.getMenuType()))
+                .filter(menu -> isMenuVisible(menu, owned, allPermission))
+                .toList();
+        Set<Long> visibleIds = visible.stream().map(SysMenu::getId).collect(Collectors.toSet());
+        Map<Long, List<SysMenu>> byParent = visible.stream()
+                .filter(menu -> menu.getParentId() != null && visibleIds.contains(menu.getParentId()))
+                .collect(Collectors.groupingBy(SysMenu::getParentId, LinkedHashMap::new, Collectors.toList()));
+        return visible.stream()
+                .filter(menu -> menu.getParentId() == null)
+                .map(menu -> buildVisible(menu, byParent))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private static boolean isMenuVisible(SysMenu menu, List<String> owned, boolean allPermission) {
+        if (allPermission) {
+            return true;
+        }
+        String permission = menu.getPermission();
+        return permission == null || permission.isBlank() || owned.contains(permission);
+    }
+
+    private static MenuVO buildVisible(SysMenu menu, Map<Long, List<SysMenu>> byParent) {
+        List<MenuVO> children = byParent.getOrDefault(menu.getId(), List.of()).stream()
+                .map(child -> buildVisible(child, byParent))
+                .filter(Objects::nonNull)
+                .toList();
+        if (SysMenu.TYPE_DIR.equals(menu.getMenuType()) && children.isEmpty()) {
+            return null;
+        }
+        return MenuVO.from(menu, children);
     }
 
     @Transactional

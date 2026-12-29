@@ -3,9 +3,13 @@ package com.practice.springbootserver.service;
 import com.practice.springbootserver.common.BusinessException;
 import com.practice.springbootserver.dto.FileVO;
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -21,7 +25,8 @@ import java.util.UUID;
 
 /**
  * 本地文件存储：保存到 ${app.upload.dir}，按 yyyy/MM 分目录，文件名使用 UUID。
- * 对外访问地址为 ${app.upload.url-prefix}/yyyy/MM/uuid.ext，由 WebMvcConfig 做静态资源映射。
+ * 数据库中保存相对路径 ${app.upload.url-prefix}/yyyy/MM/uuid.ext（由 WebMvcConfig 做静态资源映射），
+ * 对外返回时通过 {@link #toFullUrl(String)} 按当前请求地址补全为完整 URL
  */
 @Service
 public class FileStorageService {
@@ -67,6 +72,48 @@ public class FileStorageService {
     public String rootUri() {
         String uri = root.toUri().toString();
         return uri.endsWith("/") ? uri : uri + "/";
+    }
+
+    /**
+     * 将站内相对地址（如 /uploads/2026/12/xxx.png）补全为完整访问地址（scheme://host[:port]/uploads/...），
+     * 由后端统一生成，调用方无需拼接服务地址；已带协议或非相对地址（data:、blob: 等）原样返回；
+     * 无请求上下文（如异步线程）时保留相对地址兜底
+     */
+    public String toFullUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return url;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:") || url.startsWith("blob:")) {
+            return url;
+        }
+        String relative = url.startsWith("/") ? url : "/" + url;
+        HttpServletRequest request = currentRequest();
+        if (request == null) {
+            return relative;
+        }
+        String scheme = firstHeader(request, "X-Forwarded-Proto");
+        if (scheme == null) {
+            scheme = request.getScheme();
+        }
+        String forwardedHost = firstHeader(request, "X-Forwarded-Host");
+        if (forwardedHost != null) {
+            String forwardedPort = firstHeader(request, "X-Forwarded-Port");
+            if (forwardedPort != null && !forwardedHost.contains(":") && !isDefaultPort(scheme, forwardedPort)) {
+                forwardedHost = forwardedHost + ":" + forwardedPort;
+            }
+            return scheme + "://" + forwardedHost + relative;
+        }
+        int port = request.getServerPort();
+        String portSuffix = isDefaultPort(scheme, String.valueOf(port)) ? "" : ":" + port;
+        return scheme + "://" + request.getServerName() + portSuffix + relative;
+    }
+
+    /** 上传结果转为对外完整访问地址（FileVO.url 为完整 URL） */
+    public FileVO withFullUrl(FileVO file) {
+        if (file == null) {
+            return null;
+        }
+        return new FileVO(toFullUrl(file.url()), file.name(), file.size(), file.contentType());
     }
 
     /** 通用文件上传：单个文件不超过 10MB */
@@ -140,5 +187,29 @@ public class FileStorageService {
             value = value.substring(0, value.length() - 1);
         }
         return value;
+    }
+
+    private static HttpServletRequest currentRequest() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes instanceof ServletRequestAttributes servletAttributes) {
+            return servletAttributes.getRequest();
+        }
+        return null;
+    }
+
+    /** 读取代理转发头（可能含多个逗号分隔值，取第一个） */
+    private static String firstHeader(HttpServletRequest request, String name) {
+        String value = request.getHeader(name);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        int comma = value.indexOf(',');
+        String first = (comma >= 0 ? value.substring(0, comma) : value).trim();
+        return first.isEmpty() ? null : first;
+    }
+
+    private static boolean isDefaultPort(String scheme, String port) {
+        return ("http".equalsIgnoreCase(scheme) && "80".equals(port))
+                || ("https".equalsIgnoreCase(scheme) && "443".equals(port));
     }
 }

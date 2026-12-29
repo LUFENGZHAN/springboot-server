@@ -2,6 +2,7 @@ package com.practice.springbootserver.controller;
 
 import com.practice.springbootserver.common.R;
 import com.practice.springbootserver.dto.KickRequest;
+import com.practice.springbootserver.dto.MenuVO;
 import com.practice.springbootserver.dto.LoginRequest;
 import com.practice.springbootserver.dto.LoginResponse;
 import com.practice.springbootserver.dto.QrConfirmRequest;
@@ -14,6 +15,7 @@ import com.practice.springbootserver.dto.UserInfoVO;
 import com.practice.springbootserver.service.AuthService;
 import com.practice.springbootserver.service.OnlineSessionService;
 import com.practice.springbootserver.service.QrLoginService;
+import com.practice.springbootserver.service.SystemMenuService;
 import cn.dev33.satoken.stp.StpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +37,7 @@ public class AuthController {
     private final AuthService authService;
     private final OnlineSessionService onlineSessionService;
     private final QrLoginService qrLoginService;
+    private final SystemMenuService menuService;
 
     @PostMapping("/login")
     public R<LoginResponse> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
@@ -89,6 +92,12 @@ public class AuthController {
     @GetMapping("/profile")
     public R<UserInfoVO> profile() {
         return R.ok(authService.profile());
+    }
+
+    /** 当前登录用户可见的菜单树（按 sort 升序）：远程路由模式下前端据此对页面路由排序 */
+    @GetMapping("/menus")
+    public R<List<MenuVO>> menus() {
+        return R.ok(menuService.currentUserTree());
     }
 
     /** 上传并更新当前登录用户头像（需登录）：multipart/form-data，字段名 file，仅支持图片且不超过 5MB */

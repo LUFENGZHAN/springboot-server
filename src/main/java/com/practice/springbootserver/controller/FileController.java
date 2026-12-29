@@ -20,11 +20,11 @@ public class FileController {
 
     /**
      * 通用文件上传（需登录且具备 files 权限，与「文件上传」页面权限一致）：multipart/form-data，字段名 file。
-     * 支持图片与常见文档/压缩包，单个文件不超过 10MB；返回相对访问地址 url
+     * 支持图片与常见文档/压缩包，单个文件不超过 10MB；返回可直接访问的完整 url（如 http://host:port/uploads/2026/12/xxx.png）
      */
     @PostMapping("/upload")
     public R<FileVO> upload(@RequestParam("file") MultipartFile file) {
         StpUtil.checkPermission("files");
-        return R.ok(fileStorageService.storeFile(file));
+        return R.ok(fileStorageService.withFullUrl(fileStorageService.storeFile(file)));
     }
 }

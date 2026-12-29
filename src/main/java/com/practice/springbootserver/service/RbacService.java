@@ -32,6 +32,7 @@ public class RbacService {
     private final SysRoleRepository roleRepository;
     private final SysMenuRepository menuRepository;
     private final SysRoleMenuRepository roleMenuRepository;
+    private final FileStorageService fileStorageService;
 
     public SysRole findRole(Long roleId) {
         if (roleId == null) {
@@ -82,12 +83,12 @@ public class RbacService {
                 .toList();
     }
 
-    /** 组装返回给前端的用户信息（含角色与权限标识） */
+    /** 组装返回给前端的用户信息（含角色与权限标识；头像地址按当前请求补全为完整 URL） */
     public UserInfoVO buildUserInfo(SysUser user) {
         SysRole role = findRole(user.getRoleId());
         List<String> permissions = role != null && Integer.valueOf(1).equals(role.getStatus())
                 ? getPermissionCodes(user.getId())
                 : List.of();
-        return UserInfoVO.from(user, role, permissions);
+        return UserInfoVO.from(user, role, permissions, fileStorageService.toFullUrl(user.getAvatar()));
     }
 }

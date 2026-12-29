@@ -27,11 +27,18 @@ public record UserInfoVO(
     }
 
     public static UserInfoVO from(SysUser user, SysRole role, List<String> permissions) {
+        return from(user, role, permissions, user.getAvatar());
+    }
+
+    /**
+     * @param avatar 对外展示的头像地址（由接口按当前请求补全为完整 URL，null 表示未上传头像）
+     */
+    public static UserInfoVO from(SysUser user, SysRole role, List<String> permissions, String avatar) {
         return new UserInfoVO(
                 user.getId(),
                 user.getUsername(),
                 user.getNickname(),
-                user.getAvatar(),
+                avatar,
                 user.getEmail(),
                 role == null ? null : role.getCode(),
                 role == null ? null : role.getName(),

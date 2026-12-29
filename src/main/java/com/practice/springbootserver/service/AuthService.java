@@ -167,6 +167,7 @@ public class AuthService {
         }
         FileVO stored = fileStorageService.storeImage(file);
         String oldAvatar = user.getAvatar();
+        // 数据库保存相对路径 /uploads/...，接口返回时由 buildUserInfo 补全为完整 URL
         user.setAvatar(stored.url());
         userRepository.save(user);
         fileStorageService.deleteByUrl(oldAvatar);

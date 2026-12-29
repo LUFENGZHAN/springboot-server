@@ -362,6 +362,32 @@
         }
       }
     },
+    "/auth/menus": {
+      "get": {
+        "tags": ["认证与会话"],
+        "summary": "获取当前登录用户可见菜单树",
+        "description": "需登录。远程路由模式下前端据此对本地页面路由排序：仅返回启用状态的非按钮菜单，按 sort、id 升序；管理员可见全部，普通用户仅见无需权限标识的菜单与已授权限的页面，子页面全部不可见的目录自动隐藏。",
+        "operationId": "myMenus",
+        "responses": {
+          "200": {
+            "description": "当前用户可见菜单树",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenuList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
     "/auth/profile": {
       "get": {
         "tags": ["认证与会话"],
@@ -395,7 +421,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "上传并更新当前登录用户头像",
-        "description": "需登录。multipart/form-data 上传，字段名 file；仅支持图片（jpg、jpeg、png、gif、webp、bmp），单个文件不超过 5MB。上传成功后保存到上传目录并更新当前用户的 avatar 字段（数据库存相对地址 /uploads/yyyy/MM/uuid.ext，访问时拼上服务地址即可），旧的本地上传头像文件会被清理。返回更新后的用户信息。",
+        "description": "需登录。multipart/form-data 上传，字段名 file；仅支持图片（jpg、jpeg、png、gif、webp、bmp），单个文件不超过 5MB。上传成功后保存到上传目录并更新当前用户的 avatar 字段（数据库保存相对路径 /uploads/yyyy/MM/uuid.ext，接口返回的 avatar 为按当前请求地址补全的完整 URL），旧的本地上传头像文件会被清理。返回更新后的用户信息。",
         "operationId": "uploadAvatar",
         "requestBody": {
           "required": true,
@@ -417,7 +443,7 @@
         },
         "responses": {
           "200": {
-            "description": "上传成功，返回更新后的用户信息（avatar 为新头像相对地址）",
+            "description": "上传成功，返回更新后的用户信息（avatar 为新头像完整访问地址，可直接用于展示，无需前端拼接）",
             "content": {
               "application/json": {
                 "schema": {
@@ -1231,7 +1257,7 @@
       "post": {
         "tags": ["文件上传"],
         "summary": "通用文件上传",
-        "description": "需登录且具备 files 权限（「文件上传」页面权限，角色在菜单管理中勾选「文件上传」后获得；admin 拥有 * 自动通过），否则返回 403。multipart/form-data 上传，字段名 file。允许扩展名：图片（jpg、jpeg、png、gif、webp、bmp）与常见文档/压缩包（pdf、doc、docx、xls、xlsx、ppt、pptx、txt、csv、md、zip、rar、7z）；单个文件不超过 10MB（5MB 图片上限仅用于头像上传）。\n\n文件保存到 ${app.upload.dir}（默认进程工作目录下 uploads/），按 yyyy/MM 分目录、UUID 重命名；返回的 url 为相对地址（如 /uploads/2026/12/xxx.png），可直接 GET 访问（/uploads/** 静态资源映射，免登录），跨域访问时需在 url 前拼接服务地址。",
+        "description": "需登录且具备 files 权限（「文件上传」页面权限，角色在菜单管理中勾选「文件上传」后获得；admin 拥有 * 自动通过），否则返回 403。multipart/form-data 上传，字段名 file。允许扩展名：图片（jpg、jpeg、png、gif、webp、bmp）与常见文档/压缩包（pdf、doc、docx、xls、xlsx、ppt、pptx、txt、csv、md、zip、rar、7z）；单个文件不超过 10MB（5MB 图片上限仅用于头像上传）。\n\n文件保存到 ${app.upload.dir}（默认进程工作目录下 uploads/），按 yyyy/MM 分目录、UUID 重命名；返回的 url 为完整访问地址（如 http://localhost:8080/uploads/2026/12/xxx.png，由后端按当前请求的协议、域名、端口补全），可直接 GET 访问（/uploads/** 静态资源映射，免登录），前端无需再拼接服务地址。",
         "operationId": "uploadFile",
         "requestBody": {
           "required": true,
@@ -1609,6 +1635,7 @@
           "avatar": {
             "type": "string",
             "nullable": true,
+            "description": "头像完整访问地址（如 http://localhost:8080/uploads/2026/12/xxx.png，由后端按当前请求地址补全），未上传时为 null",
             "example": null
           },
           "email": {
@@ -1971,8 +1998,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "description": "相对访问地址（如 /uploads/2026/12/xxx.png），拼上服务地址即可直接访问；/uploads/** 静态资源免登录",
-            "example": "/uploads/2026/12/8f1c2a3b4d5e6f708192a3b4c5d6e7f8.png"
+            "description": "完整访问地址（如 http://localhost:8080/uploads/2026/12/xxx.png），由后端按当前请求地址生成，可直接访问，前端无需拼接；/uploads/** 静态资源免登录",
+            "example": "http://localhost:8080/uploads/2026/12/8f1c2a3b4d5e6f708192a3b4c5d6e7f8.png"
           },
           "name": {
             "type": "string",
