@@ -1,0 +1,1939 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "practice-web 后台接口（springboot-server）",
+    "description": "practice-web 管理后台服务端 REST API：账号密码登录、扫码登录、自助注册、在线会话管理、RBAC 用户 / 角色 / 菜单管理。\n\n统一响应结构为 { code, msg, data }：成功 HTTP 200 + code=200；参数或业务校验失败 HTTP 400 + code=400；未登录 / 过期 / 被顶替 / 被踢下线 HTTP 401 + code=401；无权限或账号被禁用 HTTP 403 + code=403；服务器异常 HTTP 500 + code=500。\n\n除标记为免登录的接口外，均需在请求头携带 Authorization: Bearer <tokenValue>。",
+    "version": "0.0.1-SNAPSHOT"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "本地开发环境"
+    }
+  ],
+  "tags": [
+    {
+      "name": "认证与会话",
+      "description": "登录、注册、扫码登录、个人信息、心跳与在线会话管理（/auth）"
+    },
+    {
+      "name": "用户管理",
+      "description": "系统用户分页查询与增删改、重置密码（需 system:user 权限）"
+    },
+    {
+      "name": "角色管理",
+      "description": "角色列表、下拉选项、增删改与菜单授权（需 system:role 权限）"
+    },
+    {
+      "name": "菜单管理",
+      "description": "菜单/权限资源树与增删改（需 system:menu 权限）"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "账号密码登录",
+        "description": "校验账号与密码（BCrypt），成功后由 Sa-Token 签发 token（存 Redis，默认 7 天有效）。\n\n注意：服务为单端在线（is-concurrent=false），本次登录会使该账号此前的会话立即失效。",
+        "operationId": "login",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "username": "admin",
+                "password": "admin123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功，返回 token 与用户信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "自助注册",
+        "description": "免登录。新账号默认分配普通用户角色（user），不自动登录，注册后需自行登录。\n\n校验：账号 3-32 位字母/数字/下划线；密码 6-32 位；昵称可为空（默认等于账号）且不超过 64 字符；账号不可重复。",
+        "operationId": "register",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              },
+              "example": {
+                "username": "demo_user",
+                "password": "123456",
+                "nickname": "演示用户"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "注册成功，返回新用户信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RUserInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/qr/create": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "生成扫码登录二维码",
+        "description": "免登录。在 Redis 中创建扫码登录 ticket（有效期 120 秒，状态 WAITING），返回给 Web 端展示二维码内容，供 App 扫码解析。",
+        "operationId": "qrCreate",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "生成成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RQrCreate"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/qr/status": {
+      "get": {
+        "tags": ["认证与会话"],
+        "summary": "轮询扫码登录状态",
+        "description": "免登录。Web 端定时轮询：\n- WAITING：待 App 扫码确认\n- CONFIRMED：已确认，响应携带 tokenName / tokenValue / expiresIn / user，服务端同时删除 ticket（一次性有效）\n- EXPIRED：ticket 不存在、已被消费或超过 120 秒\n\n注意：确认时会为 Web 端签发新 token，因单端在线会把已扫码确认的 App 端会话顶下线。",
+        "operationId": "qrStatus",
+        "security": [],
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": false,
+            "description": "二维码标识（/auth/qr/create 返回的 ticket）；为空时按 EXPIRED 处理",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前二维码状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RQrStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/qr/confirm": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "App 端扫码确认登录",
+        "description": "需登录（携带 App 当前已登录账号的 token）。将 ticket 标记为 CONFIRMED 并记录当前登录用户 ID；二维码过期或已确认会返回 400。",
+        "operationId": "qrConfirm",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrConfirmRequest"
+              },
+              "example": {
+                "ticket": "8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "确认成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/profile": {
+      "get": {
+        "tags": ["认证与会话"],
+        "summary": "获取当前登录用户信息",
+        "description": "返回当前 token 对应用户的基础信息、角色编码/名称及权限标识列表（管理员为 [\"*\"]）。若账号已被禁用会注销当前 token 并返回 403。",
+        "operationId": "profile",
+        "responses": {
+          "200": {
+            "description": "用户信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RUserInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "退出登录",
+        "description": "注销当前 token（若当前未登录也返回成功）。",
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "description": "退出成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/heartbeat": {
+      "get": {
+        "tags": ["认证与会话"],
+        "summary": "心跳/登录态检测",
+        "description": "前端定时轮询。token 正常时返回 200；token 过期、被顶替或被踢下线时由全局拦截器返回 401，前端据此退出到登录页。",
+        "operationId": "heartbeat",
+        "responses": {
+          "200": {
+            "description": "登录态有效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/sessions": {
+      "get": {
+        "tags": ["认证与会话"],
+        "summary": "当前账号在线会话列表",
+        "description": "返回当前账号所有仍然有效的登录会话（按登录时间倒序），current 标识当前请求所在的会话。可用于展示多端登录情况并踢下线其他会话。",
+        "operationId": "sessions",
+        "responses": {
+          "200": {
+            "description": "在线会话列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RSessionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/auth/sessions/kick": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "踢指定会话下线",
+        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。",
+        "operationId": "kick",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KickRequest"
+              },
+              "example": {
+                "tokenValue": "4d2f1c9a-0b7e-4f6a-9c3d-2e1f0a9b8c7d"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "踢下线成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/users": {
+      "get": {
+        "tags": ["用户管理"],
+        "summary": "用户分页列表",
+        "description": "按账号或昵称模糊搜索（不区分大小写），按 id 升序分页。size 会被限制在 1-100，page 小于 1 按第 1 页处理。需权限 system:user。",
+        "operationId": "listUsers",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "description": "账号或昵称关键字，可为空",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从 1 开始",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，默认 10，最大 100",
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RPageUserRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["用户管理"],
+        "summary": "新增用户",
+        "description": "需权限 system:user。账号 3-32 位字母/数字/下划线且唯一；密码 6-32 位（BCrypt 存储）；roleId 为空时默认分配普通用户角色（user）；status 传 0 表示禁用，其余按启用处理。",
+        "operationId": "createUser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSaveRequest"
+              },
+              "example": {
+                "username": "zhangsan",
+                "password": "123456",
+                "nickname": "张三",
+                "email": "zhangsan@example.com",
+                "roleId": 2,
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功，返回用户行数据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RUserRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/users/{id}": {
+      "put": {
+        "tags": ["用户管理"],
+        "summary": "编辑用户",
+        "description": "需权限 system:user。忽略 username / password；nickname、email 为空字符串时会清空；roleId 为空时保持原角色；不能修改当前登录账号或内置管理员（app.init.username）的角色与状态。若结果状态为禁用（0），会立即踢该用户下线。",
+        "operationId": "updateUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "用户 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSaveRequest"
+              },
+              "example": {
+                "nickname": "张三",
+                "email": "zhangsan@example.com",
+                "roleId": 2,
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功，返回用户行数据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RUserRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["用户管理"],
+        "summary": "删除用户",
+        "description": "需权限 system:user。不能删除当前登录账号，也不能删除内置管理员账号；删除前会先踢该用户下线。",
+        "operationId": "deleteUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "用户 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/users/{id}/password": {
+      "put": {
+        "tags": ["用户管理"],
+        "summary": "管理员重置用户密码",
+        "description": "需权限 system:user。新密码长度 6-32 位；若重置的是其他用户的密码，会立即将其踢下线。",
+        "operationId": "resetUserPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "用户 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              },
+              "example": {
+                "password": "newpass123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "重置成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/roles": {
+      "get": {
+        "tags": ["角色管理"],
+        "summary": "角色列表",
+        "description": "需权限 system:role。按 id 升序返回全部角色及各自已授权的菜单 ID 列表。",
+        "operationId": "listRoles",
+        "responses": {
+          "200": {
+            "description": "角色列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RRoleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["角色管理"],
+        "summary": "新增角色",
+        "description": "需权限 system:role。code 需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线且唯一；name 必填且不超过 64 字符；menuIds 中不存在的菜单 ID 会被忽略。",
+        "operationId": "createRole",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleSaveRequest"
+              },
+              "example": {
+                "code": "operator",
+                "name": "运营人员",
+                "description": "可查看用户与角色",
+                "status": 1,
+                "menuIds": [1, 2, 4, 5]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功，返回角色信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/roles/options": {
+      "get": {
+        "tags": ["角色管理"],
+        "summary": "角色下拉选项",
+        "description": "需权限 system:role 或 system:user（用户管理页面分配角色时使用）。仅返回启用状态（status=1）的角色，按 id 升序。",
+        "operationId": "roleOptions",
+        "responses": {
+          "200": {
+            "description": "角色选项列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RRoleOptionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/roles/{id}": {
+      "put": {
+        "tags": ["角色管理"],
+        "summary": "编辑角色",
+        "description": "需权限 system:role。code 不可修改；内置角色（admin / user）的状态不会被修改；menuIds 为 null 时保持原授权，传数组时整体覆盖（空数组清空授权）。",
+        "operationId": "updateRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "角色 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleSaveRequest"
+              },
+              "example": {
+                "name": "运营人员",
+                "description": "可查看用户与角色",
+                "status": 1,
+                "menuIds": [1, 2, 4, 5]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功，返回角色信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["角色管理"],
+        "summary": "删除角色",
+        "description": "需权限 system:role。内置角色（admin / user）不可删除；角色下仍有用户引用时不可删除，需先调整这些用户的角色。删除时同步清理角色-菜单关联。",
+        "operationId": "deleteRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "角色 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/menus": {
+      "get": {
+        "tags": ["菜单管理"],
+        "summary": "菜单树",
+        "description": "需权限 system:menu 或 system:role（角色授权时读取菜单树）。返回顶级菜单列表，每个节点带 children，整体按 sort、id 升序。",
+        "operationId": "menuTree",
+        "responses": {
+          "200": {
+            "description": "菜单树",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenuList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["菜单管理"],
+        "summary": "新增菜单",
+        "description": "需权限 system:menu。校验：title 必填 ≤64 字符；name（路由名称）2-64 位字母开头，可含字母/数字/下划线/横线且唯一；path 可为空，非空时必须以 / 开头；parentId 为空表示顶级，非空时上级菜单必须存在；sort 默认 0；status 传 0 表示停用，其余按启用处理。",
+        "operationId": "createMenu",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuSaveRequest"
+              },
+              "example": {
+                "parentId": null,
+                "title": "数据看板",
+                "name": "dashboard",
+                "path": "/dashboard",
+                "icon": "chart",
+                "permission": null,
+                "sort": 4,
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功，返回菜单节点（children 为空数组）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenu"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/system/menus/{id}": {
+      "put": {
+        "tags": ["菜单管理"],
+        "summary": "编辑菜单",
+        "description": "需权限 system:menu。校验规则同新增；另外上级菜单不能选择自身或其子孙菜单（防止成环）。",
+        "operationId": "updateMenu",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "菜单 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuSaveRequest"
+              },
+              "example": {
+                "parentId": null,
+                "title": "数据看板",
+                "name": "dashboard",
+                "path": "/dashboard",
+                "icon": "chart",
+                "permission": null,
+                "sort": 4,
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功，返回菜单节点（children 为空数组）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenu"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["菜单管理"],
+        "summary": "删除菜单",
+        "description": "需权限 system:menu。存在子菜单时不可删除（需先删除子菜单）；删除时同步清理 sys_role_menu 中的关联记录。",
+        "operationId": "deleteMenu",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "菜单 ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RVoid"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "登录或扫码确认返回的 tokenValue，请求头格式：Authorization: Bearer <tokenValue>"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "参数或业务校验失败（HTTP 400 + code 400），msg 为具体原因",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RVoid"
+            },
+            "example": {
+              "code": 400,
+              "msg": "账号或密码错误",
+              "data": null
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "未登录 / 登录过期 / 账号在其他设备登录 / 被强制下线（HTTP 401 + code 401）",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RVoid"
+            },
+            "example": {
+              "code": 401,
+              "msg": "请先登录",
+              "data": null
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "没有操作权限，或账号已被禁用（HTTP 403 + code 403）",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RVoid"
+            },
+            "example": {
+              "code": 403,
+              "msg": "没有操作权限",
+              "data": null
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "服务器内部错误（HTTP 500 + code 500）",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RVoid"
+            },
+            "example": {
+              "code": 500,
+              "msg": "服务器内部错误，请稍后重试",
+              "data": null
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "description": "账号密码登录请求",
+        "required": ["username", "password"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "登录账号（去除首尾空格）",
+            "example": "admin"
+          },
+          "password": {
+            "type": "string",
+            "description": "登录密码",
+            "format": "password",
+            "example": "admin123"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "description": "自助注册请求",
+        "required": ["username", "password"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "账号：3-32 位字母、数字或下划线",
+            "pattern": "^[a-zA-Z0-9_]{3,32}$",
+            "example": "demo_user"
+          },
+          "password": {
+            "type": "string",
+            "description": "密码：6-32 位",
+            "format": "password",
+            "minLength": 6,
+            "maxLength": 32,
+            "example": "123456"
+          },
+          "nickname": {
+            "type": "string",
+            "description": "昵称（可选，默认等于账号，最长 64 字符）",
+            "maxLength": 64,
+            "example": "演示用户"
+          }
+        }
+      },
+      "QrConfirmRequest": {
+        "type": "object",
+        "description": "App 端扫码确认登录请求",
+        "required": ["ticket"],
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "description": "二维码标识（从二维码内容 practice://qr-login?ticket=xxx 中解析）",
+            "example": "8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+          }
+        }
+      },
+      "KickRequest": {
+        "type": "object",
+        "description": "踢指定会话下线请求",
+        "required": ["tokenValue"],
+        "properties": {
+          "tokenValue": {
+            "type": "string",
+            "description": "要踢下线的会话 tokenValue（来自 /auth/sessions 列表）",
+            "example": "4d2f1c9a-0b7e-4f6a-9c3d-2e1f0a9b8c7d"
+          }
+        }
+      },
+      "UserSaveRequest": {
+        "type": "object",
+        "description": "新增 / 编辑用户请求（编辑时忽略 username 与 password）",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "账号：3-32 位字母、数字或下划线（仅新增时生效且必填）",
+            "pattern": "^[a-zA-Z0-9_]{3,32}$",
+            "example": "zhangsan"
+          },
+          "password": {
+            "type": "string",
+            "description": "密码：6-32 位（仅新增时生效且必填）",
+            "format": "password",
+            "example": "123456"
+          },
+          "nickname": {
+            "type": "string",
+            "description": "昵称，最长 64 字符",
+            "maxLength": 64,
+            "example": "张三"
+          },
+          "email": {
+            "type": "string",
+            "description": "邮箱，最长 128 字符",
+            "maxLength": 128,
+            "example": "zhangsan@example.com"
+          },
+          "roleId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "角色 ID；新增时为空默认普通用户角色（user），编辑时为空保持原角色",
+            "example": 2
+          },
+          "status": {
+            "type": "integer",
+            "description": "状态：1 启用，0 禁用（禁用后立即踢下线）",
+            "enum": [0, 1],
+            "example": 1
+          }
+        }
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "description": "管理员重置用户密码请求",
+        "required": ["password"],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "新密码：6-32 位",
+            "format": "password",
+            "minLength": 6,
+            "maxLength": 32,
+            "example": "newpass123"
+          }
+        }
+      },
+      "RoleSaveRequest": {
+        "type": "object",
+        "description": "新增 / 编辑角色请求",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "角色编码：2-32 位字母开头，可含字母、数字、下划线、冒号、横线；仅新增时生效且唯一，编辑时不可修改",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_:\\-]{1,31}$",
+            "example": "operator"
+          },
+          "name": {
+            "type": "string",
+            "description": "角色名称，必填，不超过 64 字符",
+            "maxLength": 64,
+            "example": "运营人员"
+          },
+          "description": {
+            "type": "string",
+            "description": "角色描述，最长 255 字符",
+            "maxLength": 255,
+            "example": "可查看用户与角色"
+          },
+          "status": {
+            "type": "integer",
+            "description": "状态：1 启用，0 禁用；内置角色（admin / user）的状态不可修改",
+            "enum": [0, 1],
+            "example": 1
+          },
+          "menuIds": {
+            "type": "array",
+            "description": "角色授权的菜单 ID 列表；编辑时为 null 表示保持原授权，传数组则整体覆盖",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": [1, 2, 4, 5]
+          }
+        },
+        "required": ["name"]
+      },
+      "MenuSaveRequest": {
+        "type": "object",
+        "description": "新增 / 编辑菜单请求",
+        "required": ["title", "name"],
+        "properties": {
+          "parentId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "上级菜单 ID，顶级菜单为 null；不能选择自身或其子菜单",
+            "example": null
+          },
+          "title": {
+            "type": "string",
+            "description": "菜单名称，必填，不超过 64 字符",
+            "maxLength": 64,
+            "example": "数据看板"
+          },
+          "name": {
+            "type": "string",
+            "description": "路由名称：2-64 位字母开头，可含字母、数字、下划线、横线且唯一",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,63}$",
+            "example": "dashboard"
+          },
+          "path": {
+            "type": "string",
+            "description": "前端访问路径，可为空，非空时必须以 / 开头",
+            "example": "/dashboard"
+          },
+          "icon": {
+            "type": "string",
+            "description": "侧边栏图标标识",
+            "example": "chart"
+          },
+          "permission": {
+            "type": "string",
+            "description": "权限标识（如 system:user），为空表示无需授权的页面",
+            "nullable": true,
+            "example": null
+          },
+          "sort": {
+            "type": "integer",
+            "description": "排序值，默认 0，升序排列",
+            "example": 4
+          },
+          "status": {
+            "type": "integer",
+            "description": "状态：1 启用，0 停用",
+            "enum": [0, 1],
+            "example": 1
+          }
+        }
+      },
+      "UserInfo": {
+        "type": "object",
+        "description": "当前用户信息（含角色与权限标识）",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "username": {
+            "type": "string",
+            "example": "admin"
+          },
+          "nickname": {
+            "type": "string",
+            "nullable": true,
+            "example": "超级管理员"
+          },
+          "avatar": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "roleCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "角色编码，如 admin / user",
+            "example": "admin"
+          },
+          "roleName": {
+            "type": "string",
+            "nullable": true,
+            "example": "超级管理员"
+          },
+          "permissions": {
+            "type": "array",
+            "description": "权限标识列表；管理员固定为 [\"*\"]",
+            "items": {
+              "type": "string"
+            },
+            "example": ["*"]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "创建时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-29 10:00:00"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "description": "登录成功返回",
+        "properties": {
+          "tokenName": {
+            "type": "string",
+            "description": "请求头名称，固定为 Authorization",
+            "example": "Authorization"
+          },
+          "tokenValue": {
+            "type": "string",
+            "description": "登录凭证（请求时放在 Authorization: Bearer <tokenValue>）",
+            "example": "4d2f1c9a-0b7e-4f6a-9c3d-2e1f0a9b8c7d"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有效期（秒），-1 表示永久",
+            "example": 604800
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserInfo"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "description": "在线会话信息",
+        "properties": {
+          "tokenValue": {
+            "type": "string",
+            "description": "会话 tokenValue，用于踢下线",
+            "example": "4d2f1c9a-0b7e-4f6a-9c3d-2e1f0a9b8c7d"
+          },
+          "device": {
+            "type": "string",
+            "description": "设备描述（浏览器 · 操作系统）",
+            "example": "Chrome · Windows"
+          },
+          "ip": {
+            "type": "string",
+            "description": "登录 IP（优先取 X-Forwarded-For / X-Real-IP）",
+            "example": "127.0.0.1"
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "登录时的 User-Agent",
+            "example": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"
+          },
+          "loginAt": {
+            "type": "string",
+            "description": "登录时间，格式 yyyy-MM-dd HH:mm:ss（Asia/Shanghai）",
+            "example": "2026-12-29 10:00:00"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "是否为当前请求所在的会话",
+            "example": true
+          }
+        }
+      },
+      "QrCreate": {
+        "type": "object",
+        "description": "扫码登录二维码信息",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "description": "本次扫码登录标识，Web 端轮询 /auth/qr/status 使用",
+            "example": "8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+          },
+          "content": {
+            "type": "string",
+            "description": "二维码内容，App 扫码后从中解析 ticket 并调用 /auth/qr/confirm",
+            "example": "practice://qr-login?ticket=8f1c2a3b4d5e6f708192a3b4c5d6e7f8"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64",
+            "description": "二维码有效期（秒）",
+            "example": 120
+          }
+        }
+      },
+      "QrStatus": {
+        "type": "object",
+        "description": "扫码登录状态；仅 CONFIRMED 时携带 token 与 user",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "WAITING 待扫码 / CONFIRMED 已确认 / EXPIRED 已过期",
+            "enum": ["WAITING", "CONFIRMED", "EXPIRED"],
+            "example": "WAITING"
+          },
+          "tokenName": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "tokenValue": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "token 有效期（秒）",
+            "example": null
+          },
+          "user": {
+            "type": "object",
+            "nullable": true,
+            "description": "CONFIRMED 时返回的用户信息，其余状态为 null",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserInfo"
+              }
+            ]
+          }
+        }
+      },
+      "RoleOption": {
+        "type": "object",
+        "description": "角色下拉选项",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "code": {
+            "type": "string",
+            "example": "admin"
+          },
+          "name": {
+            "type": "string",
+            "example": "超级管理员"
+          }
+        }
+      },
+      "Role": {
+        "type": "object",
+        "description": "角色信息",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "code": {
+            "type": "string",
+            "example": "admin"
+          },
+          "name": {
+            "type": "string",
+            "example": "超级管理员"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "example": "内置管理员角色，拥有全部权限"
+          },
+          "status": {
+            "type": "integer",
+            "description": "1 启用，0 禁用",
+            "example": 1
+          },
+          "menuIds": {
+            "type": "array",
+            "description": "已授权的菜单 ID 列表",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": [1, 2, 3, 4, 5, 6]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "创建时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-29 10:00:00"
+          }
+        }
+      },
+      "UserRow": {
+        "type": "object",
+        "description": "用户列表行数据",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "username": {
+            "type": "string",
+            "example": "admin"
+          },
+          "nickname": {
+            "type": "string",
+            "nullable": true,
+            "example": "超级管理员"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "roleId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "example": 1
+          },
+          "roleCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "admin"
+          },
+          "roleName": {
+            "type": "string",
+            "nullable": true,
+            "example": "超级管理员"
+          },
+          "status": {
+            "type": "integer",
+            "description": "1 启用，0 禁用",
+            "example": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "创建时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-29 10:00:00"
+          }
+        }
+      },
+      "PageUserRow": {
+        "type": "object",
+        "description": "用户分页结果",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "总记录数",
+            "example": 2
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserRow"
+            }
+          }
+        }
+      },
+      "Menu": {
+        "type": "object",
+        "description": "菜单树节点",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2
+          },
+          "parentId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "上级菜单 ID，顶级为 null",
+            "example": null
+          },
+          "title": {
+            "type": "string",
+            "example": "系统管理"
+          },
+          "name": {
+            "type": "string",
+            "description": "路由名称",
+            "example": "system"
+          },
+          "path": {
+            "type": "string",
+            "nullable": true,
+            "description": "前端访问路径",
+            "example": "/system"
+          },
+          "icon": {
+            "type": "string",
+            "nullable": true,
+            "example": "setting"
+          },
+          "permission": {
+            "type": "string",
+            "nullable": true,
+            "description": "权限标识，为空表示无需授权",
+            "example": null
+          },
+          "sort": {
+            "type": "integer",
+            "example": 2
+          },
+          "status": {
+            "type": "integer",
+            "description": "1 启用，0 停用",
+            "example": 1
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            }
+          }
+        }
+      },
+      "RVoid": {
+        "type": "object",
+        "description": "统一响应结构（无业务数据时 data 为 null）",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "type": "object",
+            "nullable": true,
+            "description": "固定为 null",
+            "example": null
+          }
+        }
+      },
+      "RUserInfo": {
+        "type": "object",
+        "description": "统一响应结构，data 为用户信息",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserInfo"
+          }
+        }
+      },
+      "RLoginResponse": {
+        "type": "object",
+        "description": "统一响应结构，data 为登录结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LoginResponse"
+          }
+        }
+      },
+      "RSessionList": {
+        "type": "object",
+        "description": "统一响应结构，data 为在线会话列表",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
+      "RQrCreate": {
+        "type": "object",
+        "description": "统一响应结构，data 为二维码信息",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/QrCreate"
+          }
+        }
+      },
+      "RQrStatus": {
+        "type": "object",
+        "description": "统一响应结构，data 为扫码状态",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/QrStatus"
+          }
+        }
+      },
+      "RRoleOptionList": {
+        "type": "object",
+        "description": "统一响应结构，data 为角色下拉选项列表",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleOption"
+            }
+          }
+        }
+      },
+      "RRoleList": {
+        "type": "object",
+        "description": "统一响应结构，data 为角色列表",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          }
+        }
+      },
+      "RRole": {
+        "type": "object",
+        "description": "统一响应结构，data 为角色信息",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "RUserRow": {
+        "type": "object",
+        "description": "统一响应结构，data 为用户行数据",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserRow"
+          }
+        }
+      },
+      "RPageUserRow": {
+        "type": "object",
+        "description": "统一响应结构，data 为用户分页结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageUserRow"
+          }
+        }
+      },
+      "RMenuList": {
+        "type": "object",
+        "description": "统一响应结构，data 为菜单树",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            }
+          }
+        }
+      },
+      "RMenu": {
+        "type": "object",
+        "description": "统一响应结构，data 为菜单节点",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Menu"
+          }
+        }
+      }
+    }
+  }
+}
