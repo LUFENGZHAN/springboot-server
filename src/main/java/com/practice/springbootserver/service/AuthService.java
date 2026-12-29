@@ -1,5 +1,6 @@
 package com.practice.springbootserver.service;
 
+import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.stp.SaTokenInfo;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
@@ -30,6 +31,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final OnlineSessionService onlineSessionService;
     private final RbacService rbacService;
+    private final RefreshTokenService refreshTokenService;
 
     /**
      * 账号密码登录：校验通过后由 Sa-Token 签发 token（存入 Redis，支持多端在线与踢人下线）
@@ -51,18 +53,53 @@ public class AuthService {
         }
 
         String userAgent = httpRequest.getHeader("User-Agent");
+        String deviceType = OnlineSessionService.resolveDeviceType(userAgent);
         SaLoginParameter loginParameter = SaLoginParameter.create()
-                .setDeviceType(OnlineSessionService.resolveDeviceType(userAgent))
+                .setDeviceType(deviceType)
                 .setDeviceId(UUID.randomUUID().toString());
 
         StpUtil.login(user.getId(), loginParameter);
         SaTokenInfo tokenInfo = StpUtil.getTokenInfo();
         onlineSessionService.recordLogin(httpRequest);
+        String refreshToken = refreshTokenService.issue(user.getId(), deviceType);
 
         return new LoginResponse(
                 tokenInfo.getTokenName(),
                 tokenInfo.getTokenValue(),
                 tokenInfo.getTokenTimeout(),
+                refreshToken,
+                rbacService.buildUserInfo(user)
+        );
+    }
+
+    /**
+     * 无感刷新登录态：用登录时下发的一次性 refreshToken 换取新的登录凭证。
+     * App 在接口返回 401（登录过期 / 凭证无效）时静默调用，成功则自动重试原请求
+     */
+    public LoginResponse refresh(String refreshToken, HttpServletRequest httpRequest) {
+        RefreshTokenService.RefreshInfo info = refreshTokenService.consume(refreshToken);
+        if (info == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED.value(), "登录已过期，请重新登录");
+        }
+        SysUser user = userRepository.findById(info.userId())
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED.value(), "登录用户不存在，请重新登录"));
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN.value(), "账号已被禁用，请联系管理员");
+        }
+
+        SaLoginParameter loginParameter = SaLoginParameter.create()
+                .setDeviceType(info.deviceType())
+                .setDeviceId(UUID.randomUUID().toString());
+        StpUtil.login(user.getId(), loginParameter);
+        SaTokenInfo tokenInfo = StpUtil.getTokenInfo();
+        onlineSessionService.recordLogin(httpRequest);
+        String nextRefreshToken = refreshTokenService.issue(user.getId(), info.deviceType());
+
+        return new LoginResponse(
+                tokenInfo.getTokenName(),
+                tokenInfo.getTokenValue(),
+                tokenInfo.getTokenTimeout(),
+                nextRefreshToken,
                 rbacService.buildUserInfo(user)
         );
     }
@@ -116,6 +153,15 @@ public class AuthService {
 
     public void logout() {
         if (StpUtil.isLogin()) {
+            long userId = StpUtil.getLoginIdAsLong();
+            // 仅吊销当前设备类型的刷新凭证，不影响其他端（如 App 退出不影响网页端）
+            String userAgent = null;
+            try {
+                userAgent = SaHolder.getRequest().getHeader("User-Agent");
+            } catch (Exception ignored) {
+                // 非 Web 上下文时按 PC 处理
+            }
+            refreshTokenService.revokeByDevice(userId, OnlineSessionService.resolveDeviceType(userAgent));
             StpUtil.logout();
         }
     }

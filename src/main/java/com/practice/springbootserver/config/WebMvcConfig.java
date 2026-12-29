@@ -29,7 +29,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                     StpUtil.checkLogin();
                 }))
                 .addPathPatterns("/**")
-                .excludePathPatterns("/auth/login", "/auth/register", "/auth/qr/create", "/auth/qr/status", "/error", "/favicon.ico", "/actuator/**");
+                .excludePathPatterns("/auth/login", "/auth/refresh", "/auth/register", "/auth/qr/create", "/auth/qr/status", "/error", "/favicon.ico", "/actuator/**");
     }
 
     /**

@@ -79,6 +79,49 @@
         }
       }
     },
+    "/auth/refresh": {
+      "post": {
+        "tags": ["认证与会话"],
+        "summary": "无感刷新登录态",
+        "description": "免登录。用登录时返回的一次性 refreshToken（有效期 30 天）换取新的 token 与 refreshToken：旧 refreshToken 使用后立即失效，新 token 与原登录为同一设备类型。\n\nApp 端在携带 token 的接口返回 401（登录过期 / 凭证无效）时静默调用并自动重试原请求；退出登录 / 被踢下线 / 被顶下线 / 账号禁用 / 重置密码后刷新凭证会被服务端吊销，此时返回 401 需重新登录。",
+        "operationId": "refresh",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              },
+              "example": {
+                "refreshToken": "3f2b9c1d4e5a6b7c8d9e0f1a2b3c4d5e"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "刷新成功，返回新的 token、refreshToken 与用户信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
     "/auth/register": {
       "post": {
         "tags": ["认证与会话"],
@@ -261,7 +304,7 @@
       "post": {
         "tags": ["认证与会话"],
         "summary": "退出登录",
-        "description": "注销当前 token（若当前未登录也返回成功）。",
+        "description": "注销当前 token 并吊销当前设备类型的 refreshToken（不影响其他设备类型，如 App 退出不影响网页端）；若当前未登录也返回成功。",
         "operationId": "logout",
         "responses": {
           "200": {
@@ -1131,6 +1174,18 @@
           }
         }
       },
+      "RefreshRequest": {
+        "type": "object",
+        "description": "无感刷新登录态请求",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "description": "刷新凭证（来自 /auth/login 或上一次 /auth/refresh 的返回，一次性使用）",
+            "example": "3f2b9c1d4e5a6b7c8d9e0f1a2b3c4d5e"
+          }
+        }
+      },
       "RegisterRequest": {
         "type": "object",
         "description": "自助注册请求",
@@ -1405,6 +1460,11 @@
             "format": "int64",
             "description": "有效期（秒），-1 表示永久",
             "example": 604800
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "刷新凭证（有效期 30 天，一次性使用）：登录过期时调用 /auth/refresh 无感换新 token，请妥善保存",
+            "example": "3f2b9c1d4e5a6b7c8d9e0f1a2b3c4d5e"
           },
           "user": {
             "$ref": "#/components/schemas/UserInfo"

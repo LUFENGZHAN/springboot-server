@@ -7,6 +7,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.practice.springbootserver.common.BusinessException;
 import com.practice.springbootserver.dto.SessionVO;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +22,10 @@ import java.util.List;
  * 在线会话管理：基于 Sa-Token 的账号会话（终端列表）实现多端会话查看与踢人下线
  */
 @Service
+@RequiredArgsConstructor
 public class OnlineSessionService {
+
+    private final RefreshTokenService refreshTokenService;
 
     private static final String KEY_IP = "ip";
     private static final String KEY_DEVICE = "device";
@@ -102,6 +106,22 @@ public class OnlineSessionService {
             throw new BusinessException(HttpStatus.FORBIDDEN.value(), "无权操作该会话");
         }
         StpUtil.kickoutByTokenValue(tokenValue);
+        // 被踢下线的端不得再用 refreshToken 静默恢复
+        Long targetUserId = parseUserId(targetLoginId);
+        if (targetUserId != null) {
+            refreshTokenService.revoke(targetUserId);
+        }
+    }
+
+    private static Long parseUserId(Object loginId) {
+        if (loginId instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(loginId));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private Object findLoginId(String tokenValue) {

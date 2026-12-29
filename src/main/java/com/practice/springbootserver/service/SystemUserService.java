@@ -37,6 +37,7 @@ public class SystemUserService {
     private final SysRoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final RbacService rbacService;
+    private final RefreshTokenService refreshTokenService;
 
     @Value("${app.init.username:admin}")
     private String adminUsername;
@@ -114,8 +115,9 @@ public class SystemUserService {
         user.setRoleId(role == null ? null : role.getId());
         userRepository.save(user);
         if (nextStatus == 0) {
-            // 禁用后立即踢下线，使其无法继续访问
+            // 禁用后立即踢下线并吊销刷新凭证，使其无法继续访问或静默恢复
             StpUtil.kickout(user.getId());
+            refreshTokenService.revoke(user.getId());
         }
         return UserRowVO.from(user, role);
     }
@@ -132,6 +134,7 @@ public class SystemUserService {
         userRepository.save(user);
         if (id != StpUtil.getLoginIdAsLong()) {
             StpUtil.kickout(user.getId());
+            refreshTokenService.revoke(user.getId());
         }
     }
 
@@ -146,6 +149,7 @@ public class SystemUserService {
             throw new BusinessException("不能删除内置管理员账号");
         }
         StpUtil.kickout(user.getId());
+        refreshTokenService.revoke(user.getId());
         userRepository.delete(user);
     }
 

@@ -7,6 +7,7 @@ import com.practice.springbootserver.dto.LoginResponse;
 import com.practice.springbootserver.dto.QrConfirmRequest;
 import com.practice.springbootserver.dto.QrCreateVO;
 import com.practice.springbootserver.dto.QrStatusVO;
+import com.practice.springbootserver.dto.RefreshRequest;
 import com.practice.springbootserver.dto.RegisterRequest;
 import com.practice.springbootserver.dto.SessionVO;
 import com.practice.springbootserver.dto.UserInfoVO;
@@ -37,6 +38,12 @@ public class AuthController {
     @PostMapping("/login")
     public R<LoginResponse> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         return R.ok(authService.login(request, httpRequest));
+    }
+
+    /** 无感刷新登录态（无需登录）：用 refreshToken 换取新的登录凭证，App 发现 401 时静默调用 */
+    @PostMapping("/refresh")
+    public R<LoginResponse> refresh(@RequestBody RefreshRequest request, HttpServletRequest httpRequest) {
+        return R.ok(authService.refresh(request == null ? null : request.refreshToken(), httpRequest));
     }
 
     /** 自助注册（无需登录） */
