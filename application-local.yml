@@ -1,0 +1,9 @@
+# 连接配置模板：可提交到仓库，请勿在此填写真实密码
+# 本地开发请复制为 application-secret.yml（已被 .gitignore 忽略）并填入真实值
+# 部署到服务器时，可直接修改 jar 同目录下的这个文件
+DB_HOST: 127.0.0.1
+DB_NAME: your_database
+DB_USERNAME: root
+DB_PASSWORD: ""
+REDIS_HOST: 127.0.0.1
+REDIS_PASSWORD: ""
