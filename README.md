@@ -271,14 +271,14 @@ sudo nginx -t && sudo systemctl reload nginx
 | GET | `/api/admin/auth/menus` | 当前登录用户可见菜单树（远程路由排序用） | 需登录 |
 | POST | `/api/admin/auth/logout` | 退出登录，注销当前 token | 需登录 |
 | GET | `/api/admin/auth/heartbeat` | 心跳/登录态检测，token 失效时返回 401 | 需登录 |
-| GET | `/api/admin/auth/sessions` | 当前账号在线会话列表（设备、IP、登录时间、是否当前会话） | 需登录 |
+| GET | `/api/admin/auth/sessions` | 当前账号设备列表：在线会话与离线历史会话（含 `online` 状态、设备、IP、登录时间、是否当前会话；离线记录保留 30 天） | 需登录 |
 | POST | `/api/admin/auth/sessions/kick` | 踢指定会话下线（不能踢当前会话、只能操作本人账号的会话） | 需登录 |
 
 #### 用户管理（`/api/admin/system/users`）
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/system/users?keyword=&page=1&size=10` | 用户分页列表，支持账号/昵称模糊搜索，`size` 最大 100 | `system:user` |
+| GET | `/api/admin/system/users?keyword=&page=1&size=10&paged=true` | 用户列表：默认分页返回 `PageVO`（`total` + `list`），`paged=false` 返回全部匹配项；`keyword` 模糊匹配账号/昵称，`size` 最大 100 | `system:user` |
 | POST | `/api/admin/system/users` | 新增用户（账号 3-32 位字母数字下划线、密码 6-32 位，未传 `roleId` 默认普通用户） | `system:user:add` |
 | PUT | `/api/admin/system/users/{id}` | 编辑用户（`id` 为 UUID）；不能修改当前登录账号或内置管理员账号的角色/状态；禁用后立即踢下线 | `system:user:edit` |
 | PUT | `/api/admin/system/users/{id}/password` | 管理员重置密码（6-32 位）；重置他人密码后立即踢其下线 | `system:user:edit` |
@@ -288,7 +288,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/system/roles` | 角色列表（含每个角色已授权的 `menus`：`menuId` + `actions`） | `system:role` |
+| GET | `/api/admin/system/roles?keyword=&page=1&size=10&paged=true` | 角色列表：默认分页返回 `PageVO`（含每个角色已授权的 `menus`：`menuId` + `actions`），`paged=false` 返回全部匹配项；`keyword` 模糊匹配编码/名称/描述，`size` 最大 100 | `system:role` |
 | GET | `/api/admin/system/roles/options` | 启用状态的角色下拉选项（`id/code/name`） | `system:role` 或 `system:user` |
 | POST | `/api/admin/system/roles` | 新增角色（编码 2-32 位字母开头，可含字母/数字/下划线/冒号/横线） | `system:role:add` |
 | PUT | `/api/admin/system/roles/{id}` | 编辑角色名称、描述、状态与页面权限（`menus` 中每项为页面 `menuId` 及授予的 `actions`） | `system:role:edit` |
@@ -298,7 +298,8 @@ sudo nginx -t && sudo systemctl reload nginx
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/system/menus` | 菜单树（仅目录与页面，按 `sort`、创建时间升序组装 `children`；页面节点返回 `permissions` 数组） | `system:menu` 或 `system:role` |
+| GET | `/api/admin/system/menus` | 菜单树（仅目录与页面，按 `sort`、创建时间升序组装 `children`；页面节点返回 `permissions` 数组；供路由、角色授权树、菜单表单上级选择与导出使用） | `system:menu` 或 `system:role` |
+| GET | `/api/admin/system/menus/list?keyword=&page=1&size=10&paged=true` | 菜单管理平铺列表：默认分页返回 `PageVO`（行内含 `parentTitle`），`paged=false` 返回全部匹配项；`keyword` 模糊匹配名称/路由名称/路径/权限标识，`size` 最大 100 | `system:menu` 或 `system:role` |
 | GET | `/api/admin/system/menus/export` | 导出完整菜单树 JSON（页面含 `permissions`，供另一环境导入） | `system:menu` 或 `system:role` |
 | POST | `/api/admin/system/menus/import` | 导入菜单 JSON：按 UUID 优先、其次按路由名称匹配，已存在则更新、不存在则新增（不删除现有菜单）；页面权限按 `permissions` 导入并兼容旧版按钮节点 | `system:menu:add` 或 `system:menu:edit` |
 | POST | `/api/admin/system/menus` | 新增菜单：`page=true`（默认）为页面（权限标识由访问路径自动生成，`permissions` 为勾选的页面权限列表）；`page=false` 为目录 | `system:menu:add` |
@@ -326,7 +327,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | GET | `/api/app/auth/profile` | 当前登录用户信息（含角色编码、角色名、权限标识列表） | 需登录 |
 | POST | `/api/app/auth/logout` | 退出登录，注销当前 token 并吊销 App 端 refreshToken | 需登录 |
 | GET | `/api/app/auth/heartbeat` | 心跳/登录态检测，token 失效时返回 401 | 需登录 |
-| GET | `/api/app/auth/sessions` | 当前账号在线会话列表 | 需登录 |
+| GET | `/api/app/auth/sessions` | 当前账号设备列表：在线会话与离线历史会话（含 `online` 状态，离线记录保留 30 天） | 需登录 |
 | POST | `/api/app/auth/sessions/kick` | 踢指定会话下线 | 需登录 |
 
 说明：返回的 `url` / `avatar` 为完整访问地址（由后端按当前请求的协议、域名、端口补全，如 `http://localhost:8080/uploads/2026/12/xxx.png`），前端无需拼接服务地址；数据库保存相对路径 `/uploads/...`，文件按 `yyyy/MM` 分目录、UUID 重命名存储在 `app.upload.dir`（默认 `./uploads`）。

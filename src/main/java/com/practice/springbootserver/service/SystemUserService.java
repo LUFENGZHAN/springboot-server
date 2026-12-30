@@ -44,17 +44,26 @@ public class SystemUserService {
     private String adminUsername;
 
     @Transactional(readOnly = true)
-    public PageVO<UserRowVO> list(String keyword, int page, int size) {
+    public PageVO<UserRowVO> list(String keyword, int page, int size, boolean paged) {
         StpUtil.checkPermission("system:user");
+        String kw = keyword == null ? "" : keyword.trim();
+        Map<String, SysRole> roleMap = roleRepository.findAll().stream()
+                .collect(Collectors.toMap(SysRole::getId, Function.identity()));
+        if (!paged) {
+            List<SysUser> rows = kw.isEmpty()
+                    ? userRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt"))
+                    : userRepository.findByUsernameContainingIgnoreCaseOrNicknameContainingIgnoreCaseOrderByCreatedAtAsc(kw, kw);
+            List<UserRowVO> list = rows.stream()
+                    .map(user -> UserRowVO.from(user, user.getRoleId() == null ? null : roleMap.get(user.getRoleId())))
+                    .toList();
+            return new PageVO<>(list.size(), list);
+        }
         int pageIndex = Math.max(page, 1) - 1;
         int pageSize = Math.min(Math.max(size, 1), 100);
         Pageable pageable = PageRequest.of(pageIndex, pageSize, Sort.by(Sort.Direction.ASC, "createdAt"));
-        String kw = keyword == null ? "" : keyword.trim();
         Page<SysUser> result = kw.isEmpty()
                 ? userRepository.findAll(pageable)
                 : userRepository.findByUsernameContainingIgnoreCaseOrNicknameContainingIgnoreCase(kw, kw, pageable);
-        Map<String, SysRole> roleMap = roleRepository.findAll().stream()
-                .collect(Collectors.toMap(SysRole::getId, Function.identity()));
         List<UserRowVO> list = result.getContent().stream()
                 .map(user -> UserRowVO.from(user, user.getRoleId() == null ? null : roleMap.get(user.getRoleId())))
                 .toList();

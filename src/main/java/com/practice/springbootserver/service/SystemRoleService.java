@@ -2,6 +2,7 @@ package com.practice.springbootserver.service;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.practice.springbootserver.common.BusinessException;
+import com.practice.springbootserver.dto.PageVO;
 import com.practice.springbootserver.dto.RoleMenuGrantVO;
 import com.practice.springbootserver.dto.RoleOptionVO;
 import com.practice.springbootserver.dto.RoleSaveRequest;
@@ -14,6 +15,9 @@ import com.practice.springbootserver.repository.SysRoleMenuRepository;
 import com.practice.springbootserver.repository.SysRoleRepository;
 import com.practice.springbootserver.repository.SysUserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,11 +43,41 @@ public class SystemRoleService {
     private final SysUserRepository userRepository;
 
     @Transactional(readOnly = true)
-    public List<RoleVO> list() {
+    public PageVO<RoleVO> list(String keyword, int page, int size, boolean paged) {
         StpUtil.checkPermission("system:role");
-        return roleRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt")).stream()
+        String kw = keyword == null ? "" : keyword.trim();
+        if (!paged) {
+            List<SysRole> rows = roleRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt"));
+            if (!kw.isEmpty()) {
+                rows = rows.stream().filter(role -> matchesKeyword(role, kw)).toList();
+            }
+            List<RoleVO> list = rows.stream()
+                    .map(role -> RoleVO.from(role, grantsOf(role.getId())))
+                    .toList();
+            return new PageVO<>(list.size(), list);
+        }
+        int pageIndex = Math.max(page, 1) - 1;
+        int pageSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(pageIndex, pageSize, Sort.by(Sort.Direction.ASC, "createdAt"));
+        Page<SysRole> result = kw.isEmpty()
+                ? roleRepository.findAll(pageable)
+                : roleRepository.findByCodeContainingIgnoreCaseOrNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(
+                        kw, kw, kw, pageable);
+        List<RoleVO> list = result.getContent().stream()
                 .map(role -> RoleVO.from(role, grantsOf(role.getId())))
                 .toList();
+        return new PageVO<>(result.getTotalElements(), list);
+    }
+
+    private static boolean matchesKeyword(SysRole role, String kw) {
+        String lower = kw.toLowerCase();
+        return containsIgnoreCase(role.getCode(), lower)
+                || containsIgnoreCase(role.getName(), lower)
+                || containsIgnoreCase(role.getDescription(), lower);
+    }
+
+    private static boolean containsIgnoreCase(String value, String lowerKeyword) {
+        return value != null && value.toLowerCase().contains(lowerKeyword);
     }
 
     /** 用户管理页面分配角色用的下拉选项 */

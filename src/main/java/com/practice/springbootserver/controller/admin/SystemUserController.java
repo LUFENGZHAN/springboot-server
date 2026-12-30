@@ -28,8 +28,9 @@ public class SystemUserController {
     @GetMapping
     public R<PageVO<UserRowVO>> list(@RequestParam(required = false) String keyword,
                                      @RequestParam(defaultValue = "1") int page,
-                                     @RequestParam(defaultValue = "10") int size) {
-        return R.ok(userService.list(keyword, page, size));
+                                     @RequestParam(defaultValue = "10") int size,
+                                     @RequestParam(defaultValue = "true") boolean paged) {
+        return R.ok(userService.list(keyword, page, size, paged));
     }
 
     @PostMapping

@@ -5,8 +5,10 @@ import com.practice.springbootserver.common.BusinessException;
 import com.practice.springbootserver.dto.MenuExportVO;
 import com.practice.springbootserver.dto.MenuImportRequest;
 import com.practice.springbootserver.dto.MenuImportResultVO;
+import com.practice.springbootserver.dto.MenuRowVO;
 import com.practice.springbootserver.dto.MenuSaveRequest;
 import com.practice.springbootserver.dto.MenuVO;
+import com.practice.springbootserver.dto.PageVO;
 import com.practice.springbootserver.entity.SysMenu;
 import com.practice.springbootserver.repository.SysMenuRepository;
 import com.practice.springbootserver.repository.SysRoleMenuRepository;
@@ -50,6 +52,46 @@ public class SystemMenuService {
     private final SysMenuRepository menuRepository;
     private final SysRoleMenuRepository roleMenuRepository;
     private final RbacService rbacService;
+
+    /**
+     * 菜单管理分页列表：扁平行（不组装 children），支持按名称/路由名/路径/权限标识搜索；
+     * paged=false 时忽略 page/size 返回全部匹配项。
+     */
+    @Transactional(readOnly = true)
+    public PageVO<MenuRowVO> list(String keyword, int page, int size, boolean paged) {
+        StpUtil.checkPermission("system:menu");
+        List<SysMenu> all = menuRepository.findAllByOrderBySortAscCreatedAtAscIdAsc().stream()
+                .filter(menu -> !SysMenu.TYPE_BUTTON.equals(menu.getMenuType()))
+                .toList();
+        Map<String, String> titleById = all.stream()
+                .collect(Collectors.toMap(SysMenu::getId, SysMenu::getTitle));
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        List<SysMenu> matched = kw.isEmpty() ? all : all.stream()
+                .filter(menu -> containsIgnoreCase(menu.getTitle(), kw)
+                        || containsIgnoreCase(menu.getName(), kw)
+                        || containsIgnoreCase(menu.getPath(), kw)
+                        || containsIgnoreCase(menu.getPermission(), kw))
+                .toList();
+        List<SysMenu> content;
+        if (paged) {
+            int pageIndex = Math.max(page, 1) - 1;
+            int pageSize = Math.min(Math.max(size, 1), 100);
+            int from = (int) Math.min((long) pageIndex * pageSize, matched.size());
+            int to = Math.min(from + pageSize, matched.size());
+            content = matched.subList(from, to);
+        } else {
+            content = matched;
+        }
+        List<MenuRowVO> rows = content.stream()
+                .map(menu -> MenuRowVO.from(menu,
+                        menu.getParentId() == null ? null : titleById.get(menu.getParentId())))
+                .toList();
+        return new PageVO<>(matched.size(), rows);
+    }
+
+    private static boolean containsIgnoreCase(String value, String lowerKeyword) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(lowerKeyword);
+    }
 
     @Transactional(readOnly = true)
     public List<MenuVO> tree() {

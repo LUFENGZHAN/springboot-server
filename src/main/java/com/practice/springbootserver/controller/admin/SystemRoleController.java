@@ -1,6 +1,7 @@
 package com.practice.springbootserver.controller.admin;
 
 import com.practice.springbootserver.common.R;
+import com.practice.springbootserver.dto.PageVO;
 import com.practice.springbootserver.dto.RoleOptionVO;
 import com.practice.springbootserver.dto.RoleSaveRequest;
 import com.practice.springbootserver.dto.RoleVO;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -26,8 +28,11 @@ public class SystemRoleController {
     private final SystemRoleService roleService;
 
     @GetMapping
-    public R<List<RoleVO>> list() {
-        return R.ok(roleService.list());
+    public R<PageVO<RoleVO>> list(@RequestParam(required = false) String keyword,
+                                  @RequestParam(defaultValue = "1") int page,
+                                  @RequestParam(defaultValue = "10") int size,
+                                  @RequestParam(defaultValue = "true") boolean paged) {
+        return R.ok(roleService.list(keyword, page, size, paged));
     }
 
     @GetMapping("/options")

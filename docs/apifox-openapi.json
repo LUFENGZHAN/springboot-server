@@ -380,12 +380,12 @@
         "tags": [
           "后台-认证与会话"
         ],
-        "summary": "当前账号在线会话列表",
-        "description": "返回当前账号所有仍然有效的登录会话（按登录时间倒序），支持 PC、App 等多端同时在线，current 标识当前请求所在的会话。可用于展示各端登录情况并踢指定会话下线。",
+        "summary": "当前账号设备列表（在线与离线）",
+        "description": "返回当前账号的在线会话与离线历史会话：在线会话来自 Sa-Token 终端列表，已被踢下线 / 退出 / 过期的设备作为离线记录保留 30 天（每个账号最多保留 50 条历史记录）。current 标识当前请求所在会话，online 标识会话是否仍在线；结果按在线优先、登录时间倒序排序。",
         "operationId": "sessions",
         "responses": {
           "200": {
-            "description": "在线会话列表",
+            "description": "设备列表（在线在前、离线在后，各自按登录时间倒序）",
             "content": {
               "application/json": {
                 "schema": {
@@ -409,7 +409,7 @@
           "后台-认证与会话"
         ],
         "summary": "踢指定会话下线",
-        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。踢下线仅吊销目标设备类型的刷新凭证，不影响其他在线端。",
+        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。踢下线仅吊销目标设备类型的刷新凭证，不影响其他在线端；被踢会话立即推送 KICK_OUT 并断开 WebSocket，同时保留在离线设备列表中。",
         "operationId": "kick",
         "requestBody": {
           "required": true,
@@ -456,7 +456,7 @@
           "后台-用户管理"
         ],
         "summary": "用户分页列表",
-        "description": "按账号或昵称模糊搜索（不区分大小写），按 id 升序分页。size 会被限制在 1-100，page 小于 1 按第 1 页处理。需权限 system:user。",
+        "description": "按账号或昵称模糊搜索（不区分大小写），按创建时间升序分页。size 会被限制在 1-100，page 小于 1 按第 1 页处理；paged=false 返回全部匹配项。需权限 system:user。",
         "operationId": "listUsers",
         "parameters": [
           {
@@ -488,6 +488,16 @@
               "default": 10,
               "maximum": 100,
               "minimum": 1
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "description": "是否分页：默认 true 分页返回；false 返回全部匹配项（仍包装在 PageVO 中）",
+            "schema": {
+              "type": "boolean",
+              "default": true
             }
           }
         ],
@@ -532,7 +542,7 @@
                 "password": "123456",
                 "nickname": "张三",
                 "email": "zhangsan@example.com",
-                "roleId": 2,
+                "roleId": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8",
                 "status": 1
               }
             }
@@ -577,10 +587,11 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "用户 ID",
+            "description": "用户 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -594,7 +605,7 @@
               "example": {
                 "nickname": "张三",
                 "email": "zhangsan@example.com",
-                "roleId": 2,
+                "roleId": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8",
                 "status": 1
               }
             }
@@ -637,10 +648,11 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "用户 ID",
+            "description": "用户 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -683,10 +695,11 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "用户 ID",
+            "description": "用户 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -734,16 +747,16 @@
         "tags": [
           "后台-角色管理"
         ],
-        "summary": "角色列表",
-        "description": "需权限 system:role。按 id 升序返回全部角色及各自已授权的菜单 ID 列表。",
+        "summary": "角色分页列表",
+        "description": "需权限 system:role。按创建时间升序；size 会被限制在 1-100，page 小于 1 按第 1 页处理；paged=false 返回全部匹配项。每个角色携带已授权的页面菜单及操作权限（menus：menuId + actions）。",
         "operationId": "listRoles",
         "responses": {
           "200": {
-            "description": "角色列表",
+            "description": "角色分页结果",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RRoleList"
+                  "$ref": "#/components/schemas/RPageRole"
                 }
               }
             }
@@ -757,14 +770,57 @@
           "500": {
             "$ref": "#/components/responses/ServerError"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "description": "角色编码 / 名称 / 描述关键字，可为空",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从 1 开始",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，默认 10，最大 100",
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "description": "是否分页：默认 true 分页返回；false 返回全部匹配项（仍包装在 PageVO 中）",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ]
       },
       "post": {
         "tags": [
           "后台-角色管理"
         ],
         "summary": "新增角色",
-        "description": "需权限 system:role:add。code 需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线且唯一；name 必填且不超过 64 字符；menuIds 中不存在的菜单 ID 会被忽略。",
+        "description": "需权限 system:role:add。code 需为 2-32 位字母开头，可包含字母、数字、下划线、冒号、横线且唯一；name 必填且不超过 64 字符；menus 为角色授权的页面及操作权限（actions 可选 add / edit / delete），不存在的菜单 ID 会被忽略。",
         "operationId": "createRole",
         "requestBody": {
           "required": true,
@@ -778,11 +834,19 @@
                 "name": "运营人员",
                 "description": "可查看用户与角色",
                 "status": 1,
-                "menuIds": [
-                  1,
-                  2,
-                  4,
-                  5
+                "menus": [
+                  {
+                    "menuId": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a",
+                    "actions": [
+                      "add",
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  {
+                    "menuId": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+                    "actions": []
+                  }
                 ]
               }
             }
@@ -851,17 +915,18 @@
           "后台-角色管理"
         ],
         "summary": "编辑角色",
-        "description": "需权限 system:role:edit。code 不可修改；内置角色（admin / user）的状态不会被修改；menuIds 为 null 时保持原授权，传数组时整体覆盖（空数组清空授权）。",
+        "description": "需权限 system:role:edit。code 不可修改；内置角色（admin / user）的状态不会被修改；menus 为 null 时保持原授权，传数组时整体覆盖（空数组清空授权）；每项为页面 menuId 及授予的 actions。",
         "operationId": "updateRole",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "角色 ID",
+            "description": "角色 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -876,11 +941,19 @@
                 "name": "运营人员",
                 "description": "可查看用户与角色",
                 "status": 1,
-                "menuIds": [
-                  1,
-                  2,
-                  4,
-                  5
+                "menus": [
+                  {
+                    "menuId": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a",
+                    "actions": [
+                      "add",
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  {
+                    "menuId": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+                    "actions": []
+                  }
                 ]
               }
             }
@@ -923,10 +996,11 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "角色 ID",
+            "description": "角色 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -962,7 +1036,7 @@
           "后台-菜单管理"
         ],
         "summary": "菜单树",
-        "description": "需权限 system:menu 或 system:role（角色授权时读取菜单树）。返回顶级菜单列表，每个节点带 children，整体按 sort、id 升序。",
+        "description": "需权限 system:menu 或 system:role（角色授权时读取菜单树）。返回顶级菜单列表，每个节点带 children，整体按 sort、创建时间、id 升序；仅包含目录（DIR）与页面（PAGE），页面的查看及操作权限统一放在 permissions 数组（查 + 增/改/删）。",
         "operationId": "menuTree",
         "responses": {
           "200": {
@@ -991,7 +1065,7 @@
           "后台-菜单管理"
         ],
         "summary": "新增菜单",
-        "description": "需权限 system:menu:add。校验：title 必填 ≤64 字符；name（路由名称）2-64 位字母开头，可含字母/数字/下划线/横线且唯一；path 可为空，非空时必须以 / 开头；parentId 为空表示顶级，非空时上级菜单必须存在；sort 默认 0；status 传 0 表示停用，其余按启用处理。\n\npage=true（默认）表示页面：权限标识由访问路径自动生成（/system/user → system:user），actions 为勾选的操作权限（可选 add / edit / delete），系统自动在页面下维护对应的按钮子节点（权限为 页面权限:action）；page=false 表示目录：仅用于分组，不需要权限标识，也不处理 actions。",
+        "description": "需权限 system:menu:add。校验：title 必填 ≤64 字符；name（路由名称）2-64 位字母开头，可含字母/数字/下划线/横线且唯一；path 可为空，非空时必须以 / 开头；parentId 为空表示顶级，非空时上级菜单必须存在；sort 默认 0；status 传 0 表示停用，其余按启用处理。\n\npage=true（默认）表示页面：权限标识由访问路径自动生成（/system/user → system:user），permissions 为勾选的页面权限（完整权限标识，如 system:dashboard:add；也兼容仅传 add/edit/delete，基础查看权限始终包含）；page=false 表示目录：仅用于分组，不需要权限标识。",
         "operationId": "createMenu",
         "requestBody": {
           "required": true,
@@ -1009,10 +1083,11 @@
                 "sort": 4,
                 "status": 1,
                 "page": true,
-                "actions": [
-                  "add",
-                  "edit",
-                  "delete"
+                "permissions": [
+                  "system:dashboard",
+                  "system:dashboard:add",
+                  "system:dashboard:edit",
+                  "system:dashboard:delete"
                 ]
               }
             }
@@ -1044,23 +1119,195 @@
         }
       }
     },
+    "/api/admin/system/menus/list": {
+      "get": {
+        "tags": [
+          "后台-菜单管理"
+        ],
+        "summary": "菜单管理分页列表",
+        "description": "需权限 system:menu 或 system:role。扁平菜单行列表（不含子节点），行内含 parentTitle；keyword 模糊匹配名称 / 路由名称 / 路径 / 权限标识（不区分大小写）；size 会被限制在 1-100，page 小于 1 按第 1 页处理；paged=false 返回全部匹配项。",
+        "operationId": "listMenus",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "description": "菜单名称 / 路由名称 / 路径 / 权限标识关键字，可为空",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从 1 开始",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，默认 10，最大 100",
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "description": "是否分页：默认 true 分页返回；false 返回全部匹配项（仍包装在 PageVO 中）",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "菜单分页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RPageMenuRow"
+                }
+              }
+            }
+          },
+          "Unauthorized": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "Forbidden": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "ServerError": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/api/admin/system/menus/export": {
+      "get": {
+        "tags": [
+          "后台-菜单管理"
+        ],
+        "summary": "导出菜单树",
+        "description": "需权限 system:menu 或 system:role。导出完整菜单树 JSON（页面含 permissions 数组），可供另一环境调用导入接口直接导入。",
+        "operationId": "exportMenus",
+        "responses": {
+          "200": {
+            "description": "导出成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenuExport"
+                }
+              }
+            }
+          },
+          "Unauthorized": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "Forbidden": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "ServerError": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/api/admin/system/menus/import": {
+      "post": {
+        "tags": [
+          "后台-菜单管理"
+        ],
+        "summary": "导入菜单 JSON",
+        "description": "需权限 system:menu:add 或 system:menu:edit。按 UUID 优先、其次按路由名称匹配，已存在则更新、不存在则新增（不删除现有菜单）；页面权限按 permissions 导入，同时兼容旧版挂在页面下的按钮节点。",
+        "operationId": "importMenus",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuImportRequest"
+              },
+              "example": {
+                "menus": [
+                  {
+                    "id": "3c4d5e6f-7081-492a-8b3c-4d5e6f708192",
+                    "parentId": null,
+                    "menuType": "PAGE",
+                    "title": "数据看板",
+                    "name": "dashboard",
+                    "path": "/dashboard",
+                    "icon": "chart",
+                    "permission": "dashboard",
+                    "permissions": [
+                      "dashboard",
+                      "dashboard:add",
+                      "dashboard:edit"
+                    ],
+                    "sort": 4,
+                    "status": 1,
+                    "children": []
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "导入成功，返回新增与更新数量",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RMenuImportResult"
+                }
+              }
+            }
+          },
+          "BadRequest": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "Unauthorized": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "Forbidden": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "ServerError": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
     "/api/admin/system/menus/{id}": {
       "put": {
         "tags": [
           "后台-菜单管理"
         ],
         "summary": "编辑菜单",
-        "description": "需权限 system:menu:edit。校验规则同新增；另外上级菜单不能选择自身或其子孙菜单（防止成环）；已设为页面且存在非按钮子菜单时不能保存为页面（需先移除或调整子菜单）；操作按钮节点不可直接编辑（由所属页面统一维护）。",
+        "description": "需权限 system:menu:edit。校验规则同新增；另外上级菜单不能选择自身或其子孙菜单（防止成环）；已设为页面且存在子菜单时不能保存为页面（需先移除或调整子菜单）；旧版操作按钮节点不可直接编辑。",
         "operationId": "updateMenu",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "菜单 ID",
+            "description": "菜单 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -1080,10 +1327,11 @@
                 "sort": 4,
                 "status": 1,
                 "page": true,
-                "actions": [
-                  "add",
-                  "edit",
-                  "delete"
+                "permissions": [
+                  "system:dashboard",
+                  "system:dashboard:add",
+                  "system:dashboard:edit",
+                  "system:dashboard:delete"
                 ]
               }
             }
@@ -1119,17 +1367,18 @@
           "后台-菜单管理"
         ],
         "summary": "删除菜单",
-        "description": "需权限 system:menu:delete。存在非按钮子菜单时不可删除（需先删除子菜单）；删除页面时会一并清理其操作按钮及角色关联记录；操作按钮节点不可直接删除；删除时同步清理 sys_role_menu 中的关联记录。",
+        "description": "需权限 system:menu:delete。存在子菜单时不可删除（需先删除子菜单）；删除页面时会一并清理角色关联记录与旧版残留按钮节点。",
         "operationId": "deleteMenu",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "菜单 ID",
+            "description": "菜单 ID（UUID）",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID 主键"
             }
           }
         ],
@@ -1440,12 +1689,12 @@
         "tags": [
           "App-认证与会话"
         ],
-        "summary": "当前账号在线会话列表",
-        "description": "返回当前账号所有仍然有效的登录会话（按登录时间倒序），支持 PC、App 等多端同时在线，current 标识当前请求所在的会话。可用于展示各端登录情况并踢指定会话下线。",
+        "summary": "当前账号设备列表（在线与离线）",
+        "description": "返回当前账号的在线会话与离线历史会话：在线会话来自 Sa-Token 终端列表，已被踢下线 / 退出 / 过期的设备作为离线记录保留 30 天（每个账号最多保留 50 条历史记录）。current 标识当前请求所在会话，online 标识会话是否仍在线；结果按在线优先、登录时间倒序排序。",
         "operationId": "appSessions",
         "responses": {
           "200": {
-            "description": "在线会话列表",
+            "description": "设备列表（在线在前、离线在后，各自按登录时间倒序）",
             "content": {
               "application/json": {
                 "schema": {
@@ -1469,7 +1718,7 @@
           "App-认证与会话"
         ],
         "summary": "踢指定会话下线",
-        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。踢下线仅吊销目标设备类型的刷新凭证，不影响其他在线端。",
+        "description": "只能操作当前登录账号自己的会话；不能踢出当前会话（应使用退出登录）；会话已失效返回 400；越权操作他人会话返回 403。踢下线仅吊销目标设备类型的刷新凭证，不影响其他在线端；被踢会话立即推送 KICK_OUT 并断开 WebSocket，同时保留在离线设备列表中。",
         "operationId": "appKick",
         "requestBody": {
           "required": true,
@@ -1805,7 +2054,7 @@
         "properties": {
           "tokenValue": {
             "type": "string",
-            "description": "要踢下线的会话 tokenValue（来自在线会话列表 /api/admin/auth/sessions 或 /api/app/auth/sessions）",
+            "description": "要踢下线的会话 tokenValue（来自设备会话列表 /api/admin/auth/sessions 或 /api/app/auth/sessions，通常为 online=true 的会话）",
             "example": "4d2f1c9a-0b7e-4f6a-9c3d-2e1f0a9b8c7d"
           }
         }
@@ -1839,10 +2088,11 @@
             "example": "zhangsan@example.com"
           },
           "roleId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "角色 ID；新增时为空默认普通用户角色（user），编辑时为空保持原角色",
-            "example": 2
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "角色 ID（UUID）；新增时为空默认普通用户角色（user），编辑时为空保持原角色",
+            "example": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8"
           },
           "status": {
             "type": "integer",
@@ -1903,18 +2153,25 @@
             ],
             "example": 1
           },
-          "menuIds": {
+          "menus": {
             "type": "array",
-            "description": "角色授权的菜单 ID 列表；编辑时为 null 表示保持原授权，传数组则整体覆盖",
+            "description": "角色授权的页面及操作权限列表；编辑时为 null 表示保持原授权，传数组则整体覆盖（空数组清空授权）",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/RoleMenuGrant"
             },
             "example": [
-              1,
-              2,
-              4,
-              5
+              {
+                "menuId": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a",
+                "actions": [
+                  "add",
+                  "edit",
+                  "delete"
+                ]
+              },
+              {
+                "menuId": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+                "actions": []
+              }
             ]
           }
         },
@@ -1931,8 +2188,8 @@
         ],
         "properties": {
           "parentId": {
-            "type": "integer",
-            "format": "int64",
+            "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "上级菜单 ID，顶级菜单为 null；不能选择自身或其子菜单",
             "example": null
@@ -1961,25 +2218,8 @@
           },
           "page": {
             "type": "boolean",
-            "description": "是否为页面：true（默认）表示页面，权限标识由访问路径自动生成（/system/user → system:user）并维护 actions 对应的按钮子节点；false 表示目录，仅用于分组、不需要权限标识",
+            "description": "是否为页面：true（默认）表示页面，权限标识由访问路径自动生成（/system/user → system:user），permissions 为页面权限列表；false 表示目录，仅用于分组、不需要权限标识",
             "example": true
-          },
-          "actions": {
-            "type": "array",
-            "description": "页面勾选的操作权限（仅 page=true 生效）：add 新增 / edit 编辑 / delete 删除；系统自动在页面下维护对应按钮子节点（权限为 页面权限:action），未传或空数组表示不保留操作按钮",
-            "items": {
-              "type": "string",
-              "enum": [
-                "add",
-                "edit",
-                "delete"
-              ]
-            },
-            "example": [
-              "add",
-              "edit",
-              "delete"
-            ]
           },
           "sort": {
             "type": "integer",
@@ -1994,6 +2234,19 @@
               1
             ],
             "example": 1
+          },
+          "permissions": {
+            "type": "array",
+            "description": "页面权限标识列表（仅 page=true 生效）：勾选的完整权限标识（如 system:dashboard:add），也兼容仅传操作编码 add / edit / delete；基础查看权限始终自动包含",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "system:dashboard",
+              "system:dashboard:add",
+              "system:dashboard:edit",
+              "system:dashboard:delete"
+            ]
           }
         }
       },
@@ -2002,9 +2255,9 @@
         "description": "当前用户信息（含角色与权限标识）",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1
+            "type": "string",
+            "format": "uuid",
+            "example": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9"
           },
           "username": {
             "type": "string",
@@ -2086,7 +2339,7 @@
       },
       "Session": {
         "type": "object",
-        "description": "在线会话信息",
+        "description": "登录会话信息（在线会话与离线历史记录共用）",
         "properties": {
           "tokenValue": {
             "type": "string",
@@ -2095,7 +2348,7 @@
           },
           "device": {
             "type": "string",
-            "description": "设备描述（浏览器 · 操作系统）",
+            "description": "设备描述（浏览器 · 操作系统，按最新 UA 规则解析）",
             "example": "Chrome · Windows"
           },
           "ip": {
@@ -2116,6 +2369,11 @@
           "current": {
             "type": "boolean",
             "description": "是否为当前请求所在的会话",
+            "example": true
+          },
+          "online": {
+            "type": "boolean",
+            "description": "是否仍在线：true 为当前有效的 online 会话；false 为已被踢下线 / 退出 / 过期的离线历史记录（保留 30 天）",
             "example": true
           }
         }
@@ -2192,9 +2450,9 @@
         "description": "角色下拉选项",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8"
           },
           "code": {
             "type": "string",
@@ -2208,12 +2466,12 @@
       },
       "Role": {
         "type": "object",
-        "description": "角色信息",
+        "description": "角色信息（含已授权的页面及操作权限）",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8"
           },
           "code": {
             "type": "string",
@@ -2233,26 +2491,17 @@
             "description": "1 启用，0 禁用",
             "example": 1
           },
-          "menuIds": {
-            "type": "array",
-            "description": "已授权的菜单 ID 列表",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
-            "example": [
-              1,
-              2,
-              3,
-              4,
-              5,
-              6
-            ]
-          },
           "createdAt": {
             "type": "string",
             "description": "创建时间，格式 yyyy-MM-dd HH:mm:ss",
             "example": "2026-12-29 10:00:00"
+          },
+          "menus": {
+            "type": "array",
+            "description": "已授权的页面菜单及操作权限列表",
+            "items": {
+              "$ref": "#/components/schemas/RoleMenuGrant"
+            }
           }
         }
       },
@@ -2261,9 +2510,9 @@
         "description": "用户列表行数据",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1
+            "type": "string",
+            "format": "uuid",
+            "example": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9"
           },
           "username": {
             "type": "string",
@@ -2280,10 +2529,10 @@
             "example": null
           },
           "roleId": {
-            "type": "integer",
-            "format": "int64",
+            "type": "string",
+            "format": "uuid",
             "nullable": true,
-            "example": 1
+            "example": "6f1c2a3b-4d5e-4f60-8192-a3b4c5d6e7f8"
           },
           "roleCode": {
             "type": "string",
@@ -2330,24 +2579,23 @@
         "description": "菜单树节点",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "example": 2
+            "type": "string",
+            "format": "uuid",
+            "example": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a"
           },
           "parentId": {
-            "type": "integer",
-            "format": "int64",
+            "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "上级菜单 ID，顶级为 null",
             "example": null
           },
           "menuType": {
             "type": "string",
-            "description": "菜单类型：DIR 目录 / PAGE 页面 / BUTTON 操作按钮",
+            "description": "菜单类型：DIR 目录 / PAGE 页面",
             "enum": [
               "DIR",
-              "PAGE",
-              "BUTTON"
+              "PAGE"
             ],
             "example": "PAGE"
           },
@@ -2374,7 +2622,7 @@
           "permission": {
             "type": "string",
             "nullable": true,
-            "description": "权限标识：页面由访问路径自动生成（如 system:user），操作按钮为 页面权限:action（如 system:user:add），目录为 null",
+            "description": "基础权限标识：页面由访问路径自动生成（如 system:user），目录为 null",
             "example": "system:user"
           },
           "sort": {
@@ -2391,6 +2639,19 @@
             "items": {
               "$ref": "#/components/schemas/Menu"
             }
+          },
+          "permissions": {
+            "type": "array",
+            "description": "页面权限标识列表：固定包含基础查看权限及勾选的操作权限（按 add/edit/delete 顺序），目录为空数组",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "system:user",
+              "system:user:add",
+              "system:user:edit",
+              "system:user:delete"
+            ]
           }
         }
       },
@@ -2478,7 +2739,7 @@
       },
       "RSessionList": {
         "type": "object",
-        "description": "统一响应结构，data 为在线会话列表",
+        "description": "统一响应结构，data 为设备会话列表（含在线与离线状态）",
         "properties": {
           "code": {
             "type": "integer",
@@ -2546,26 +2807,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RoleOption"
-            }
-          }
-        }
-      },
-      "RRoleList": {
-        "type": "object",
-        "description": "统一响应结构，data 为角色列表",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "example": 200
-          },
-          "msg": {
-            "type": "string",
-            "example": "success"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Role"
             }
           }
         }
@@ -2672,6 +2913,288 @@
           },
           "data": {
             "$ref": "#/components/schemas/FileVO"
+          }
+        }
+      },
+      "MenuRow": {
+        "type": "object",
+        "description": "菜单管理列表行（扁平结构，不含 children）",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "上级菜单 ID，顶级为 null",
+            "example": "3c4d5e6f-7081-492a-8b3c-4d5e6f708192"
+          },
+          "parentTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "上级菜单名称，顶级为 null",
+            "example": "系统管理"
+          },
+          "menuType": {
+            "type": "string",
+            "description": "菜单类型：DIR 目录 / PAGE 页面",
+            "enum": [
+              "DIR",
+              "PAGE"
+            ],
+            "example": "PAGE"
+          },
+          "title": {
+            "type": "string",
+            "example": "用户管理"
+          },
+          "name": {
+            "type": "string",
+            "description": "路由名称",
+            "example": "system-user"
+          },
+          "path": {
+            "type": "string",
+            "nullable": true,
+            "description": "前端访问路径",
+            "example": "/system/user"
+          },
+          "icon": {
+            "type": "string",
+            "nullable": true,
+            "example": "user"
+          },
+          "permission": {
+            "type": "string",
+            "nullable": true,
+            "description": "基础权限标识：页面由访问路径自动生成，目录为 null",
+            "example": "system:user"
+          },
+          "permissions": {
+            "type": "array",
+            "description": "页面权限标识列表（查 + 增/改/删）",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "system:user",
+              "system:user:add",
+              "system:user:edit",
+              "system:user:delete"
+            ]
+          },
+          "sort": {
+            "type": "integer",
+            "example": 1
+          },
+          "status": {
+            "type": "integer",
+            "description": "1 启用，0 停用",
+            "example": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "创建时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-29 10:00:00"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "更新时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-29 10:00:00"
+          }
+        }
+      },
+      "PageRole": {
+        "type": "object",
+        "description": "角色分页结果",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "总记录数",
+            "example": 3
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          }
+        }
+      },
+      "PageMenuRow": {
+        "type": "object",
+        "description": "菜单分页结果",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "总记录数",
+            "example": 12
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MenuRow"
+            }
+          }
+        }
+      },
+      "MenuExport": {
+        "type": "object",
+        "description": "菜单导出文件结构",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "导出格式版本",
+            "example": "1"
+          },
+          "exportedAt": {
+            "type": "string",
+            "description": "导出时间，格式 yyyy-MM-dd HH:mm:ss",
+            "example": "2026-12-30 10:00:00"
+          },
+          "menus": {
+            "type": "array",
+            "description": "完整菜单树",
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            }
+          }
+        }
+      },
+      "MenuImportRequest": {
+        "type": "object",
+        "description": "菜单导入请求（menus 为导出的菜单树）",
+        "required": [
+          "menus"
+        ],
+        "properties": {
+          "menus": {
+            "type": "array",
+            "description": "待导入菜单树",
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            }
+          }
+        }
+      },
+      "MenuImportResult": {
+        "type": "object",
+        "description": "菜单导入结果统计",
+        "properties": {
+          "created": {
+            "type": "integer",
+            "description": "新增数量",
+            "example": 2
+          },
+          "updated": {
+            "type": "integer",
+            "description": "更新数量",
+            "example": 5
+          }
+        }
+      },
+      "RPageRole": {
+        "type": "object",
+        "description": "统一响应结构，data 为角色分页结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageRole"
+          }
+        }
+      },
+      "RPageMenuRow": {
+        "type": "object",
+        "description": "统一响应结构，data 为菜单分页结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageMenuRow"
+          }
+        }
+      },
+      "RMenuExport": {
+        "type": "object",
+        "description": "统一响应结构，data 为菜单导出文件",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MenuExport"
+          }
+        }
+      },
+      "RMenuImportResult": {
+        "type": "object",
+        "description": "统一响应结构，data 为导入结果",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "msg": {
+            "type": "string",
+            "example": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MenuImportResult"
+          }
+        }
+      },
+      "RoleMenuGrant": {
+        "type": "object",
+        "description": "角色在某个页面菜单上被授予的权限：menuId 页面菜单，actions 为操作权限；记录本身表示已授予该页面查看权限",
+        "required": [
+          "menuId"
+        ],
+        "properties": {
+          "menuId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "页面菜单 ID",
+            "example": "0b7e4f6a-9c3d-4e1f-8a9b-8c7d4d2f1c9a"
+          },
+          "actions": {
+            "type": "array",
+            "description": "操作权限：add 新增 / edit 编辑 / delete 删除；空数组仅查看",
+            "items": {
+              "type": "string",
+              "enum": [
+                "add",
+                "edit",
+                "delete"
+              ]
+            },
+            "example": [
+              "add",
+              "edit",
+              "delete"
+            ]
           }
         }
       }
