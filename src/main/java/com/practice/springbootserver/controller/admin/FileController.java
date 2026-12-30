@@ -1,4 +1,4 @@
-package com.practice.springbootserver.controller;
+package com.practice.springbootserver.controller.admin;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.practice.springbootserver.common.R;
@@ -11,8 +11,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+/** 后台管理端文件接口：对外路径 /api/admin/files（Nginx 去 /api 后为 /admin/files） */
 @RestController
-@RequestMapping("/files")
+@RequestMapping("/admin/files")
 @RequiredArgsConstructor
 public class FileController {
 

@@ -1,4 +1,4 @@
-package com.practice.springbootserver.controller;
+package com.practice.springbootserver.controller.admin;
 
 import com.practice.springbootserver.common.R;
 import com.practice.springbootserver.dto.RoleOptionVO;
@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** 角色管理接口（权限校验在 Service 内完成） */
+/** 后台角色管理接口（权限校验在 Service 内完成）：对外路径 /api/admin/system/roles */
 @RestController
-@RequestMapping("/system/roles")
+@RequestMapping("/admin/system/roles")
 @RequiredArgsConstructor
 public class SystemRoleController {
 

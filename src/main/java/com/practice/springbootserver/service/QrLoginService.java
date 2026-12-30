@@ -52,7 +52,7 @@ public class QrLoginService {
         HashOperations<String, String, String> hash = redisTemplate.opsForHash();
         hash.put(key, FIELD_STATUS, STATUS_WAITING);
         redisTemplate.expire(key, EXPIRE_SECONDS, TimeUnit.SECONDS);
-        // 二维码内容：App 扫码后从链接中取出 ticket，再调用 /auth/qr/scan、/qr/confirm 或 /qr/cancel
+        // 二维码内容：App 扫码后从链接中取出 ticket，再调用 /api/app/auth/qr/scan、/api/app/auth/qr/confirm 或 /api/app/auth/qr/cancel
         return new QrCreateVO(ticket, "practice://qr-login?ticket=" + ticket, EXPIRE_SECONDS);
     }
 

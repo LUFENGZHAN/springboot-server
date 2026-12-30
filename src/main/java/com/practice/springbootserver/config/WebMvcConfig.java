@@ -25,7 +25,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
     }
 
     /**
-     * 全局登录校验：除登录接口、错误页、健康检查与已上传文件访问外，其余接口均需携带有效 token
+     * 全局登录校验：除免登录接口（含后台 /admin/auth 与 App /app/auth 的登录、注册、扫码取码/轮询、App 无感刷新）、
+     * 错误页、健康检查与已上传文件访问外，其余接口均需携带有效 token
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -37,7 +38,12 @@ public class WebMvcConfig implements WebMvcConfigurer {
                     StpUtil.checkLogin();
                 }))
                 .addPathPatterns("/**")
-                .excludePathPatterns("/auth/login", "/auth/refresh", "/auth/register", "/auth/qr/create", "/auth/qr/status", "/ws", "/error", "/favicon.ico", "/actuator/**", fileStorageService.urlPrefix() + "/**");
+                .excludePathPatterns(
+                        // 后台管理端免登录接口
+                        "/admin/auth/login", "/admin/auth/register", "/admin/auth/qr/create", "/admin/auth/qr/status",
+                        // App 端免登录接口
+                        "/app/auth/login", "/app/auth/refresh", "/app/auth/register",
+                        "/ws", "/error", "/favicon.ico", "/actuator/**", fileStorageService.urlPrefix() + "/**");
     }
 
     /**
