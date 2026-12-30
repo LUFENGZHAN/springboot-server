@@ -7,11 +7,11 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 public record UserRowVO(
-        Long id,
+        String id,
         String username,
         String nickname,
         String email,
-        Long roleId,
+        String roleId,
         String roleCode,
         String roleName,
         Integer status,

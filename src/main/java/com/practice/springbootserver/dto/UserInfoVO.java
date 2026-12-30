@@ -8,7 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 public record UserInfoVO(
-        Long id,
+        String id,
         String username,
         String nickname,
         String avatar,

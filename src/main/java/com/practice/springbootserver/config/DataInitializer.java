@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ import java.util.Set;
  * 已有数据不会被覆盖，仅增量补齐缺失项
  */
 @Component
+@Order(2)
 public class DataInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
@@ -66,21 +68,35 @@ public class DataInitializer implements ApplicationRunner {
         SysRole adminRole = ensureRole("admin", "超级管理员", "内置管理员角色，拥有全部权限");
         SysRole userRole = ensureRole("user", "普通用户", "内置普通用户角色，可访问工作台与个人中心");
 
-        SysMenu home = ensureMenu(null, "工作台", "home", "/home", "home", null, 1, SysMenu.TYPE_PAGE);
-        SysMenu system = ensureMenu(null, "系统管理", "system", "/system", "setting", null, 2, SysMenu.TYPE_DIR);
-        SysMenu menu = ensureMenu(system.getId(), "菜单管理", "menu", "/system/menu", "menu", "system:menu", 1, SysMenu.TYPE_PAGE);
-        SysMenu role = ensureMenu(system.getId(), "角色管理", "role", "/system/role", "role", "system:role", 2, SysMenu.TYPE_PAGE);
-        SysMenu user = ensureMenu(system.getId(), "用户管理", "user", "/system/user", "user", "system:user", 3, SysMenu.TYPE_PAGE);
-        SysMenu profile = ensureMenu(null, "个人中心", "profile", "/profile", "user", null, 3, SysMenu.TYPE_PAGE);
+        SysMenu home = ensureMenu(null, "工作台", "home", "/home", "home", null, List.of(), 1, SysMenu.TYPE_PAGE);
+        SysMenu system = ensureMenu(null, "系统管理", "system", "/system", "setting", null, List.of(), 2, SysMenu.TYPE_DIR);
+        SysMenu menu = ensureMenu(system.getId(), "菜单管理", "menu", "/system/menu", "menu", "system:menu",
+                SystemMenuService.ACTION_ORDER, 1, SysMenu.TYPE_PAGE);
+        SysMenu role = ensureMenu(system.getId(), "角色管理", "role", "/system/role", "role", "system:role",
+                SystemMenuService.ACTION_ORDER, 2, SysMenu.TYPE_PAGE);
+        SysMenu user = ensureMenu(system.getId(), "用户管理", "user", "/system/user", "user", "system:user",
+                SystemMenuService.ACTION_ORDER, 3, SysMenu.TYPE_PAGE);
+        SysMenu profile = ensureMenu(null, "个人中心", "profile", "/profile", "user", null, List.of(), 3, SysMenu.TYPE_PAGE);
         // 文件上传页面：权限标识 files，授权后可见可访问，并允许调用 /api/admin/files/upload
-        ensureMenu(null, "文件上传", "files", "/files", "upload", "files", 3, SysMenu.TYPE_PAGE);
+        ensureMenu(null, "文件上传", "files", "/files", "upload", "files", List.of(), 3, SysMenu.TYPE_PAGE);
 
-        // 内置页面默认开放增/删/改操作按钮（system:menu:add 等），角色可按需勾选
-        ensureButtons(menu);
-        ensureButtons(role);
-        ensureButtons(user);
+        // 房间管理
+        SysMenu room = ensureMenu(null, "房间管理", "room", "/room", "room", null, List.of(), 4, SysMenu.TYPE_DIR);
+        ensureMenu(room.getId(), "房间工作台", "roomWorkbench", "/room/workbench", "online",
+                "room:workbench", List.of(), 1, SysMenu.TYPE_PAGE);
+        ensureMenu(room.getId(), "房间列表", "roomList", "/room/list", "room",
+                "room:list", SystemMenuService.ACTION_ORDER, 2, SysMenu.TYPE_PAGE);
 
-        // 管理员始终拥有全部菜单与操作按钮（增量补齐新增菜单）
+        // 配置中心（three.js 场景、模型等配置）
+        SysMenu config = ensureMenu(null, "配置中心", "config", "/config", "config", null, List.of(), 5, SysMenu.TYPE_DIR);
+        ensureMenu(config.getId(), "配置总览", "configOverview", "/config/overview", "config",
+                "config:overview", List.of(), 1, SysMenu.TYPE_PAGE);
+        ensureMenu(config.getId(), "模型管理", "modelList", "/config/models", "cube",
+                "config:models", SystemMenuService.ACTION_ORDER, 2, SysMenu.TYPE_PAGE);
+        ensureMenu(config.getId(), "场景编排", "sceneEditor", "/config/scene", "cube",
+                "config:scene", List.of("edit"), 3, SysMenu.TYPE_PAGE);
+
+        // 管理员始终拥有全部菜单（增量补齐新增菜单）
         syncAdminMenus(adminRole, menuRepository.findAll());
 
         // 普通用户首次初始化时绑定无需授权的基础页面（工作台、个人中心）
@@ -132,8 +148,8 @@ public class DataInitializer implements ApplicationRunner {
         });
     }
 
-    private SysMenu ensureMenu(Long parentId, String title, String name, String path,
-                               String icon, String permission, int sort, String menuType) {
+    private SysMenu ensureMenu(String parentId, String title, String name, String path,
+                               String icon, String permission, List<String> actions, int sort, String menuType) {
         return menuRepository.findByName(name).orElseGet(() -> {
             SysMenu menu = new SysMenu();
             menu.setParentId(parentId);
@@ -142,6 +158,9 @@ public class DataInitializer implements ApplicationRunner {
             menu.setPath(path);
             menu.setIcon(icon);
             menu.setPermission(permission);
+            if (SysMenu.TYPE_PAGE.equals(menuType) && permission != null && !permission.isBlank()) {
+                menu.setPermissionCodes(SystemMenuService.buildPermissions(permission, actions));
+            }
             menu.setSort(sort);
             menu.setStatus(1);
             menu.setMenuType(menuType);
@@ -149,48 +168,18 @@ public class DataInitializer implements ApplicationRunner {
         });
     }
 
-    /** 为内置页面补齐新增/编辑/删除按钮子节点（已存在则跳过） */
-    private void ensureButtons(SysMenu page) {
-        String base = page.getPermission() != null && !page.getPermission().isBlank()
-                ? page.getPermission()
-                : SystemMenuService.derivePermission(page.getPath(), page.getName());
-        List<SysMenu> children = menuRepository.findByParentIdOrderBySortAscIdAsc(page.getId());
-        for (String action : SystemMenuService.ACTION_ORDER) {
-            boolean exists = children.stream()
-                    .filter(child -> SysMenu.TYPE_BUTTON.equals(child.getMenuType()))
-                    .anyMatch(child -> (child.getName() != null && child.getName().endsWith("_" + action))
-                            || (child.getPermission() != null && child.getPermission().endsWith(":" + action)));
-            if (exists) {
-                continue;
-            }
-            SysMenu button = new SysMenu();
-            button.setParentId(page.getId());
-            button.setTitle(SystemMenuService.ACTION_LABELS.get(action));
-            String nameBase = page.getName() + "_" + action;
-            String candidate = nameBase;
-            int index = 2;
-            while (menuRepository.existsByName(candidate)) {
-                candidate = nameBase + index++;
-            }
-            button.setName(candidate);
-            button.setPath(null);
-            button.setIcon(null);
-            button.setPermission(base + ":" + action);
-            button.setSort(SystemMenuService.ACTION_ORDER.indexOf(action) + 1);
-            button.setStatus(1);
-            button.setMenuType(SysMenu.TYPE_BUTTON);
-            menuRepository.save(button);
-        }
-    }
-
     private void syncAdminMenus(SysRole adminRole, List<SysMenu> allMenus) {
-        Set<Long> existing = new HashSet<>(roleMenuRepository.findByRoleId(adminRole.getId()).stream()
+        Set<String> existing = new HashSet<>(roleMenuRepository.findByRoleId(adminRole.getId()).stream()
                 .map(SysRoleMenu::getMenuId)
                 .toList());
         List<SysRoleMenu> missing = allMenus.stream()
-                .map(SysMenu::getId)
-                .filter(id -> !existing.contains(id))
-                .map(id -> new SysRoleMenu(adminRole.getId(), id))
+                .filter(menu -> !SysMenu.TYPE_BUTTON.equals(menu.getMenuType()))
+                .filter(menu -> !existing.contains(menu.getId()))
+                .map(menu -> {
+                    List<String> actions = SystemMenuService.actionsOf(menu);
+                    return new SysRoleMenu(adminRole.getId(), menu.getId(),
+                            actions.isEmpty() ? null : String.join(",", actions));
+                })
                 .toList();
         if (!missing.isEmpty()) {
             roleMenuRepository.saveAll(missing);

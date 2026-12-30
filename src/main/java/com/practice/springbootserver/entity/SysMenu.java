@@ -2,8 +2,6 @@ package com.practice.springbootserver.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -13,11 +11,14 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
 
 /**
- * 系统菜单：菜单类型分目录（DIR）/ 页面（PAGE）/ 操作按钮（BUTTON）。
+ * 系统菜单：菜单类型分目录（DIR）/ 页面（PAGE）；旧版本的 BUTTON 节点会在启动时迁移并清理。
  * 页面权限标识由访问路径自动生成（如 /system/user -> system:user），
- * 页面的增删改查操作以子节点按钮形式挂载（如 system:user:add）。
+ * 页面的查看/新增/编辑/删除权限统一存放在 permissions 字段（逗号分隔，如 system:user,system:user:add,...）。
  */
 @Getter
 @Setter
@@ -29,13 +30,14 @@ public class SysMenu {
     public static final String TYPE_PAGE = "PAGE";
     public static final String TYPE_BUTTON = "BUTTON";
 
+    /** 主键使用 UUID，便于不同环境导入导出时按 ID 精确匹配 */
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @Column(length = 36)
+    private String id;
 
     /** 上级菜单 ID，顶级为 null */
-    @Column(name = "parent_id")
-    private Long parentId;
+    @Column(name = "parent_id", length = 36)
+    private String parentId;
 
     @Column(nullable = false, length = 64)
     private String title;
@@ -56,9 +58,13 @@ public class SysMenu {
     @Column(name = "menu_type", length = 16)
     private String menuType = TYPE_PAGE;
 
-    /** 权限标识，如 system:user（页面）、system:user:add（按钮）；为空表示无需授权 */
+    /** 权限标识，如 system:user（页面）；为空表示无需授权 */
     @Column(length = 128)
     private String permission;
+
+    /** 页面权限标识列表（逗号分隔）：查（基础权限）+ 增/改/删，如 system:user,system:user:add,... */
+    @Column(length = 1024)
+    private String permissions;
 
     @Column(nullable = false)
     private Integer sort = 0;
@@ -75,6 +81,9 @@ public class SysMenu {
 
     @PrePersist
     protected void onCreate() {
+        if (id == null || id.isBlank()) {
+            id = UUID.randomUUID().toString();
+        }
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
@@ -89,5 +98,23 @@ public class SysMenu {
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
+    }
+
+    /** 页面权限标识列表 */
+    public List<String> permissionCodes() {
+        if (permissions == null || permissions.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(permissions.split(","))
+                .map(String::trim)
+                .filter(code -> !code.isEmpty())
+                .distinct()
+                .toList();
+    }
+
+    public void setPermissionCodes(List<String> codes) {
+        this.permissions = codes == null || codes.isEmpty()
+                ? null
+                : String.join(",", codes.stream().distinct().toList());
     }
 }

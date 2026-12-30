@@ -144,7 +144,7 @@ public class AuthService {
     }
 
     public UserInfoVO profile() {
-        long userId = StpUtil.getLoginIdAsLong();
+        String userId = String.valueOf(StpUtil.getLoginId());
         SysUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED.value(), "登录用户不存在，请重新登录"));
         if (!Integer.valueOf(1).equals(user.getStatus())) {
@@ -159,7 +159,7 @@ public class AuthService {
      */
     @Transactional
     public UserInfoVO updateAvatar(MultipartFile file) {
-        long userId = StpUtil.getLoginIdAsLong();
+        String userId = String.valueOf(StpUtil.getLoginId());
         SysUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED.value(), "登录用户不存在，请重新登录"));
         if (!Integer.valueOf(1).equals(user.getStatus())) {
@@ -176,7 +176,7 @@ public class AuthService {
 
     public void logout() {
         if (StpUtil.isLogin()) {
-            long userId = StpUtil.getLoginIdAsLong();
+            String userId = String.valueOf(StpUtil.getLoginId());
             // 仅吊销当前设备类型的刷新凭证，不影响其他端（如 App 退出不影响网页端）
             String userAgent = null;
             try {

@@ -13,7 +13,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * RBAC 查询：用户 -> 角色 -> 菜单权限标识
@@ -34,14 +39,14 @@ public class RbacService {
     private final SysRoleMenuRepository roleMenuRepository;
     private final FileStorageService fileStorageService;
 
-    public SysRole findRole(Long roleId) {
+    public SysRole findRole(String roleId) {
         if (roleId == null) {
             return null;
         }
         return roleRepository.findById(roleId).orElse(null);
     }
 
-    public SysRole findUserRole(Long userId) {
+    public SysRole findUserRole(String userId) {
         if (userId == null) {
             return null;
         }
@@ -52,7 +57,7 @@ public class RbacService {
     }
 
     /** 角色编码列表（供 Sa-Token getRoleList 使用） */
-    public List<String> getRoleCodes(Long userId) {
+    public List<String> getRoleCodes(String userId) {
         SysRole role = findUserRole(userId);
         if (role == null || !Integer.valueOf(1).equals(role.getStatus())) {
             return List.of();
@@ -61,7 +66,7 @@ public class RbacService {
     }
 
     /** 权限标识列表（供 Sa-Token getPermissionList 与前端菜单过滤使用） */
-    public List<String> getPermissionCodes(Long userId) {
+    public List<String> getPermissionCodes(String userId) {
         SysRole role = findUserRole(userId);
         if (role == null || !Integer.valueOf(1).equals(role.getStatus())) {
             return List.of();
@@ -69,18 +74,40 @@ public class RbacService {
         if (ROLE_ADMIN.equals(role.getCode())) {
             return List.of(ALL_PERMISSION);
         }
-        List<Long> menuIds = roleMenuRepository.findByRoleId(role.getId()).stream()
-                .map(SysRoleMenu::getMenuId)
-                .toList();
-        if (menuIds.isEmpty()) {
+        List<SysRoleMenu> grants = roleMenuRepository.findByRoleId(role.getId());
+        if (grants.isEmpty()) {
             return List.of();
         }
-        return menuRepository.findAllById(menuIds).stream()
-                .filter(menu -> Integer.valueOf(1).equals(menu.getStatus()))
-                .map(SysMenu::getPermission)
-                .filter(permission -> permission != null && !permission.isBlank())
-                .distinct()
-                .toList();
+        Map<String, SysMenu> menuMap = menuRepository.findAllById(grants.stream()
+                        .map(SysRoleMenu::getMenuId)
+                        .distinct()
+                        .toList()).stream()
+                .collect(Collectors.toMap(SysMenu::getId, menu -> menu));
+        Set<String> codes = new LinkedHashSet<>();
+        for (SysRoleMenu grant : grants) {
+            SysMenu menu = menuMap.get(grant.getMenuId());
+            if (menu == null || !Integer.valueOf(1).equals(menu.getStatus())) {
+                continue;
+            }
+            String base = menu.getPermission();
+            if (base == null || base.isBlank()) {
+                continue;
+            }
+            if (SysMenu.TYPE_BUTTON.equals(menu.getMenuType())) {
+                // 兼容旧数据中指向按钮节点的授权
+                codes.add(base);
+                continue;
+            }
+            List<String> allowed = menu.permissionCodes();
+            codes.add(base);
+            for (String action : grant.actionList()) {
+                String code = base + ":" + action;
+                if (allowed.contains(code)) {
+                    codes.add(code);
+                }
+            }
+        }
+        return new ArrayList<>(codes);
     }
 
     /** 组装返回给前端的用户信息（含角色与权限标识；头像地址按当前请求补全为完整 URL） */

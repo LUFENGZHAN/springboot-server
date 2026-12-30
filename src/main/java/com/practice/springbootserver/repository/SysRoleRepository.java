@@ -5,7 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
 
-public interface SysRoleRepository extends JpaRepository<SysRole, Long> {
+public interface SysRoleRepository extends JpaRepository<SysRole, String> {
 
     Optional<SysRole> findByCode(String code);
 

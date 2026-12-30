@@ -81,7 +81,7 @@ cd E:\a_java_demo\springboot-server
 
 ### 1. 一键初始化数据库
 
-`deploy/init-db.sql` 已包含全部初始化内容（4 张业务表、内置角色 `admin`/`user`、基础菜单与按钮、默认管理员 `admin / 320332369`），脚本幂等，可重复执行。
+`deploy/init-db.sql` 已包含全部初始化内容（4 张业务表、内置角色 `admin`/`user`、基础菜单（页面权限存于 `permissions`）、默认管理员 `admin / 320332369`），脚本幂等，可重复执行。
 
 **Windows / Linux / macOS（使用 mysql 客户端）**
 
@@ -96,6 +96,8 @@ sed 's/`practice_web`/你的库名/g' deploy/init-db.sql | mysql --default-chara
 
 - 直接执行 `init-db.sql` 时默认创建 `practice_web` 库；若要换库名，请同步修改 SQL 顶部的 `CREATE DATABASE` / `USE` 与后端配置的 `DB_NAME`。
 - 初始化后启动后端，`DataInitializer` 仍会增量补齐缺失数据（不覆盖已有数据）。
+- 所有业务表主键均为 UUID（`varchar(36)`）：`sys_user` / `sys_role` / `sys_menu` / `sys_role_menu`，外键引用（`role_id` / `menu_id` / `parent_id`）同样为 UUID；从旧版升级（主键原为自增 `bigint`）时无需手工改表，启动时 `PrimaryKeyUuidMigration` 会自动把各表主键及相关外键引用迁移为 UUID（旧登录会话与刷新凭证需重新登录后生效）。
+- 菜单权限结构升级：旧版挂在页面下的操作按钮子节点会在启动时由 `MenuPermissionMigration` 合并到页面 `permissions` 字段，并把角色对按钮的授权合并到 `sys_role_menu.actions`，随后清理按钮节点，已升级的库不会重复执行。
 
 ### 2. 后端打包与部署
 
@@ -226,9 +228,9 @@ sudo nginx -t && sudo systemctl reload nginx
 - **纯 Token 鉴权**，不使用 Cookie。登录成功后请求头统一携带 `Authorization: Bearer <tokenValue>`，token 存于 Redis，有效期 7 天（`timeout: 604800`，`active-timeout: -1` 关闭活跃超时）。
 - **多端在线**（`is-concurrent: true`，`is-share: false`）：同一账号可在 PC、App 等多端同时登录，互不顶下线；每次登录生成独立会话（token），可在个人中心「登录设备」（后台 `GET /api/admin/auth/sessions`，App `GET /api/app/auth/sessions`）查看并踢指定会话下线。被踢下线、过期、账号禁用/重置密码、口径错误统一返回 **HTTP 401 + `code=401`**，前端响应拦截器据此清理登录态并跳转登录页。
 - **免登录接口**：后台 `POST /api/admin/auth/login`、`POST /api/admin/auth/register`、`POST /api/admin/auth/qr/create`、`GET /api/admin/auth/qr/status`；App `POST /api/app/auth/login`、`POST /api/app/auth/register`、`POST /api/app/auth/refresh`；以及 `/error`、`/actuator/**`、静态文件访问 `/uploads/**` 和 CORS 预检 `OPTIONS`；其余接口均需登录。
-- **权限模型**：`sys_user.role_id` → `sys_role(code)` → `sys_role_menu` → `sys_menu.permission`。`admin` 角色权限固定为 `["*"]`，`user` 角色默认绑定工作台与个人中心。
-- 权限校验在 Service 方法内通过 `StpUtil.checkPermission(...)` / `checkPermissionOr(...)` 完成，权限数据由 `StpInterfaceImpl` 实时查库，因此修改角色授权后无需用户重新登录即刻生效。
-- 接口权限标识：页面权限由访问路径自动生成（如 `/system/user` → `system:user`），页面勾选的操作权限（add / edit / delete）自动生成按钮子节点（如 `system:user:add`）：
+- **权限模型**：`sys_user.role_id` → `sys_role(code)` → `sys_role_menu(role_id, menu_id, actions)` → `sys_menu.permission`。`sys_menu.permissions` 保存页面全部权限（查 + 增/改/删，如 `system:user,system:user:add,...`）；角色在某个页面上的授权记录表示拥有「查」，`actions` 中记录额外授予的增/改/删。`admin` 角色权限固定为 `["*"]`，`user` 角色默认绑定工作台与个人中心。
+- 权限校验在 Service 方法内通过 `StpUtil.checkPermission(...)` / `checkPermissionOr(...)` 完成，权限数据由 `StpInterfaceImpl` 实时查库，因此修改角色授权后无需用户重新登录即刻生效；前端按钮显隐使用登录用户信息中的 `permissions` 列表（`system:user:add` 等）判断。
+- 接口权限标识：页面权限由访问路径自动生成（如 `/system/user` → `system:user`），页面操作权限（add / edit / delete）以完整权限标识存放在页面 `permissions` 数组中（如 `system:user:add`）：
   - 用户管理：查看 `system:user`，新增 `system:user:add`，编辑与重置密码 `system:user:edit`，删除 `system:user:delete`
   - 角色管理：查看 `system:role`，角色下拉选项允许 `system:role` 或 `system:user`，新增 / 编辑 / 删除 `system:role:add` / `system:role:edit` / `system:role:delete`
   - 菜单管理：菜单树允许 `system:menu` 或 `system:role`，新增 / 编辑 / 删除 `system:menu:add` / `system:menu:edit` / `system:menu:delete`
@@ -278,28 +280,30 @@ sudo nginx -t && sudo systemctl reload nginx
 | --- | --- | --- | --- |
 | GET | `/api/admin/system/users?keyword=&page=1&size=10` | 用户分页列表，支持账号/昵称模糊搜索，`size` 最大 100 | `system:user` |
 | POST | `/api/admin/system/users` | 新增用户（账号 3-32 位字母数字下划线、密码 6-32 位，未传 `roleId` 默认普通用户） | `system:user:add` |
-| PUT | `/api/admin/system/users/{id}` | 编辑用户；不能修改当前登录账号或内置管理员账号的角色/状态；禁用后立即踢下线 | `system:user:edit` |
+| PUT | `/api/admin/system/users/{id}` | 编辑用户（`id` 为 UUID）；不能修改当前登录账号或内置管理员账号的角色/状态；禁用后立即踢下线 | `system:user:edit` |
 | PUT | `/api/admin/system/users/{id}/password` | 管理员重置密码（6-32 位）；重置他人密码后立即踢其下线 | `system:user:edit` |
-| DELETE | `/api/admin/system/users/{id}` | 删除用户；不能删除当前登录账号和内置管理员账号，删除前先踢下线 | `system:user:delete` |
+| DELETE | `/api/admin/system/users/{id}` | 删除用户（`id` 为 UUID）；不能删除当前登录账号和内置管理员账号，删除前先踢下线 | `system:user:delete` |
 
 #### 角色管理（`/api/admin/system/roles`）
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/system/roles` | 角色列表（含每个角色已授权的 `menuIds`） | `system:role` |
+| GET | `/api/admin/system/roles` | 角色列表（含每个角色已授权的 `menus`：`menuId` + `actions`） | `system:role` |
 | GET | `/api/admin/system/roles/options` | 启用状态的角色下拉选项（`id/code/name`） | `system:role` 或 `system:user` |
 | POST | `/api/admin/system/roles` | 新增角色（编码 2-32 位字母开头，可含字母/数字/下划线/冒号/横线） | `system:role:add` |
-| PUT | `/api/admin/system/roles/{id}` | 编辑角色名称、描述、状态与授权菜单；内置角色 `admin`/`user` 的状态不可修改，编码不可修改 | `system:role:edit` |
-| DELETE | `/api/admin/system/roles/{id}` | 删除角色；内置角色或仍有用户使用的角色不可删除 | `system:role:delete` |
+| PUT | `/api/admin/system/roles/{id}` | 编辑角色名称、描述、状态与页面权限（`menus` 中每项为页面 `menuId` 及授予的 `actions`） | `system:role:edit` |
+| DELETE | `/api/admin/system/roles/{id}` | 删除角色（`id` 为 UUID）；内置角色或仍有用户使用的角色不可删除 | `system:role:delete` |
 
 #### 菜单管理（`/api/admin/system/menus`）
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/system/menus` | 菜单树（按 `sort`、`id` 升序组装 `children`） | `system:menu` 或 `system:role` |
-| POST | `/api/admin/system/menus` | 新增菜单：`page=true`（默认）为页面（权限标识由访问路径自动生成，`actions` 勾选 add/edit/delete 自动维护按钮子节点）；`page=false` 为目录 | `system:menu:add` |
-| PUT | `/api/admin/system/menus/{id}` | 编辑菜单，校验上级菜单不能选自身或子孙菜单；操作按钮节点不可直接编辑 | `system:menu:edit` |
-| DELETE | `/api/admin/system/menus/{id}` | 删除菜单；存在非按钮子菜单时不可删除，删除页面时一并清理其操作按钮与角色关联 | `system:menu:delete` |
+| GET | `/api/admin/system/menus` | 菜单树（仅目录与页面，按 `sort`、创建时间升序组装 `children`；页面节点返回 `permissions` 数组） | `system:menu` 或 `system:role` |
+| GET | `/api/admin/system/menus/export` | 导出完整菜单树 JSON（页面含 `permissions`，供另一环境导入） | `system:menu` 或 `system:role` |
+| POST | `/api/admin/system/menus/import` | 导入菜单 JSON：按 UUID 优先、其次按路由名称匹配，已存在则更新、不存在则新增（不删除现有菜单）；页面权限按 `permissions` 导入并兼容旧版按钮节点 | `system:menu:add` 或 `system:menu:edit` |
+| POST | `/api/admin/system/menus` | 新增菜单：`page=true`（默认）为页面（权限标识由访问路径自动生成，`permissions` 为勾选的页面权限列表）；`page=false` 为目录 | `system:menu:add` |
+| PUT | `/api/admin/system/menus/{id}` | 编辑菜单（`id` 为 UUID），校验上级菜单不能选自身或子孙菜单；页面权限通过 `permissions` 更新 | `system:menu:edit` |
+| DELETE | `/api/admin/system/menus/{id}` | 删除菜单（`id` 为 UUID）；存在子菜单时不可删除，删除后一并清理角色关联 | `system:menu:delete` |
 
 #### 文件上传（`/api/admin/files`、`/uploads`）
 

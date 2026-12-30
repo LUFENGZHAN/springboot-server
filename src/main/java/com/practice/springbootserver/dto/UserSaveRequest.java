@@ -6,7 +6,7 @@ public record UserSaveRequest(
         String password,
         String nickname,
         String email,
-        Long roleId,
+        String roleId,
         Integer status
 ) {
 }

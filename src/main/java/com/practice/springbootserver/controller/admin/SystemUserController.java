@@ -38,18 +38,18 @@ public class SystemUserController {
     }
 
     @PutMapping("/{id}")
-    public R<UserRowVO> update(@PathVariable Long id, @RequestBody UserSaveRequest request) {
+    public R<UserRowVO> update(@PathVariable String id, @RequestBody UserSaveRequest request) {
         return R.ok(userService.update(id, request));
     }
 
     @PutMapping("/{id}/password")
-    public R<Void> resetPassword(@PathVariable Long id, @RequestBody PasswordResetRequest request) {
+    public R<Void> resetPassword(@PathVariable String id, @RequestBody PasswordResetRequest request) {
         userService.resetPassword(id, request);
         return R.ok();
     }
 
     @DeleteMapping("/{id}")
-    public R<Void> delete(@PathVariable Long id) {
+    public R<Void> delete(@PathVariable String id) {
         userService.delete(id);
         return R.ok();
     }

@@ -2,8 +2,6 @@ package com.practice.springbootserver.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -13,6 +11,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Getter
 @Setter
@@ -21,8 +20,8 @@ import java.time.LocalDateTime;
 public class SysUser {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @Column(length = 36)
+    private String id;
 
     @Column(nullable = false, length = 64)
     private String username;
@@ -45,8 +44,8 @@ public class SysUser {
     private Integer status = 1;
 
     /** 所属角色 ID（关联 sys_role.id），新注册用户默认为普通用户角色 */
-    @Column(name = "role_id")
-    private Long roleId;
+    @Column(name = "role_id", length = 36)
+    private String roleId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -56,6 +55,9 @@ public class SysUser {
 
     @PrePersist
     protected void onCreate() {
+        if (id == null || id.isBlank()) {
+            id = UUID.randomUUID().toString();
+        }
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;

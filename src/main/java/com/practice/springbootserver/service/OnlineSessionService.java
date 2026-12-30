@@ -115,24 +115,11 @@ public class OnlineSessionService {
         // 若目标设备正保持 WebSocket 连接，立即推送 KICK_OUT 通知并断开，实现即时强制下线
         wsSessionRegistry.pushKickOut(tokenValue, "你已被其他设备下线，请重新登录");
         // 被踢下线的端不得再用 refreshToken 静默恢复
-        Long targetUserId = parseUserId(targetLoginId);
-        if (targetUserId != null) {
-            if (targetDeviceType != null && !targetDeviceType.isBlank()) {
-                refreshTokenService.revokeByDevice(targetUserId, targetDeviceType);
-            } else {
-                refreshTokenService.revoke(targetUserId);
-            }
-        }
-    }
-
-    private static Long parseUserId(Object loginId) {
-        if (loginId instanceof Number number) {
-            return number.longValue();
-        }
-        try {
-            return Long.parseLong(String.valueOf(loginId));
-        } catch (NumberFormatException e) {
-            return null;
+        String targetUserId = String.valueOf(targetLoginId);
+        if (targetDeviceType != null && !targetDeviceType.isBlank()) {
+            refreshTokenService.revokeByDevice(targetUserId, targetDeviceType);
+        } else {
+            refreshTokenService.revoke(targetUserId);
         }
     }
 

@@ -41,12 +41,12 @@ public class SystemRoleController {
     }
 
     @PutMapping("/{id}")
-    public R<RoleVO> update(@PathVariable Long id, @RequestBody RoleSaveRequest request) {
+    public R<RoleVO> update(@PathVariable String id, @RequestBody RoleSaveRequest request) {
         return R.ok(roleService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    public R<Void> delete(@PathVariable Long id) {
+    public R<Void> delete(@PathVariable String id) {
         roleService.delete(id);
         return R.ok();
     }

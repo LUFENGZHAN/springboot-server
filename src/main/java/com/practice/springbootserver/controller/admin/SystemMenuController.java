@@ -1,6 +1,9 @@
 package com.practice.springbootserver.controller.admin;
 
 import com.practice.springbootserver.common.R;
+import com.practice.springbootserver.dto.MenuExportVO;
+import com.practice.springbootserver.dto.MenuImportRequest;
+import com.practice.springbootserver.dto.MenuImportResultVO;
 import com.practice.springbootserver.dto.MenuSaveRequest;
 import com.practice.springbootserver.dto.MenuVO;
 import com.practice.springbootserver.service.SystemMenuService;
@@ -34,13 +37,23 @@ public class SystemMenuController {
         return R.ok(menuService.create(request));
     }
 
+    @GetMapping("/export")
+    public R<MenuExportVO> exportMenus() {
+        return R.ok(menuService.exportMenus());
+    }
+
+    @PostMapping("/import")
+    public R<MenuImportResultVO> importMenus(@RequestBody MenuImportRequest request) {
+        return R.ok(menuService.importMenus(request));
+    }
+
     @PutMapping("/{id}")
-    public R<MenuVO> update(@PathVariable Long id, @RequestBody MenuSaveRequest request) {
+    public R<MenuVO> update(@PathVariable String id, @RequestBody MenuSaveRequest request) {
         return R.ok(menuService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    public R<Void> delete(@PathVariable Long id) {
+    public R<Void> delete(@PathVariable String id) {
         menuService.delete(id);
         return R.ok();
     }

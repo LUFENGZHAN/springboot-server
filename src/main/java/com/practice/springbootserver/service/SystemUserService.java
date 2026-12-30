@@ -48,12 +48,12 @@ public class SystemUserService {
         StpUtil.checkPermission("system:user");
         int pageIndex = Math.max(page, 1) - 1;
         int pageSize = Math.min(Math.max(size, 1), 100);
-        Pageable pageable = PageRequest.of(pageIndex, pageSize, Sort.by(Sort.Direction.ASC, "id"));
+        Pageable pageable = PageRequest.of(pageIndex, pageSize, Sort.by(Sort.Direction.ASC, "createdAt"));
         String kw = keyword == null ? "" : keyword.trim();
         Page<SysUser> result = kw.isEmpty()
                 ? userRepository.findAll(pageable)
                 : userRepository.findByUsernameContainingIgnoreCaseOrNicknameContainingIgnoreCase(kw, kw, pageable);
-        Map<Long, SysRole> roleMap = roleRepository.findAll().stream()
+        Map<String, SysRole> roleMap = roleRepository.findAll().stream()
                 .collect(Collectors.toMap(SysRole::getId, Function.identity()));
         List<UserRowVO> list = result.getContent().stream()
                 .map(user -> UserRowVO.from(user, user.getRoleId() == null ? null : roleMap.get(user.getRoleId())))
@@ -88,15 +88,15 @@ public class SystemUserService {
     }
 
     @Transactional
-    public UserRowVO update(Long id, UserSaveRequest request) {
+    public UserRowVO update(String id, UserSaveRequest request) {
         StpUtil.checkPermission("system:user:edit");
         SysUser user = userRepository.findById(id).orElseThrow(() -> new BusinessException("用户不存在"));
         int nextStatus = request != null && Integer.valueOf(0).equals(request.status()) ? 0 : 1;
-        Long nextRoleId = request == null || request.roleId() == null ? user.getRoleId() : request.roleId();
+        String nextRoleId = request == null || request.roleId() == null ? user.getRoleId() : request.roleId();
         boolean roleOrStatusChanged = nextStatus != user.getStatus().intValue()
                 || !Objects.equals(nextRoleId, user.getRoleId());
         if (roleOrStatusChanged) {
-            if (id == StpUtil.getLoginIdAsLong()) {
+            if (id.equals(String.valueOf(StpUtil.getLoginId()))) {
                 throw new BusinessException("不能修改当前登录账号的角色或状态");
             }
             if (adminUsername.equals(user.getUsername())) {
@@ -118,14 +118,14 @@ public class SystemUserService {
         if (nextStatus == 0) {
             // 禁用后立即踢下线并吊销刷新凭证，使其无法继续访问或静默恢复
             StpUtil.kickout(user.getId());
-            wsSessionRegistry.pushKickOutByLoginId(String.valueOf(user.getId()), "账号已被禁用，请重新登录");
+            wsSessionRegistry.pushKickOutByLoginId(user.getId(), "账号已被禁用，请重新登录");
             refreshTokenService.revoke(user.getId());
         }
         return UserRowVO.from(user, role);
     }
 
     @Transactional
-    public void resetPassword(Long id, PasswordResetRequest request) {
+    public void resetPassword(String id, PasswordResetRequest request) {
         StpUtil.checkPermission("system:user:edit");
         String password = request == null || request.password() == null ? "" : request.password();
         if (password.length() < 6 || password.length() > 32) {
@@ -134,38 +134,38 @@ public class SystemUserService {
         SysUser user = userRepository.findById(id).orElseThrow(() -> new BusinessException("用户不存在"));
         user.setPassword(passwordEncoder.encode(password));
         userRepository.save(user);
-        if (id != StpUtil.getLoginIdAsLong()) {
+        if (!id.equals(String.valueOf(StpUtil.getLoginId()))) {
             StpUtil.kickout(user.getId());
-            wsSessionRegistry.pushKickOutByLoginId(String.valueOf(user.getId()), "密码已被重置，请重新登录");
+            wsSessionRegistry.pushKickOutByLoginId(user.getId(), "密码已被重置，请重新登录");
             refreshTokenService.revoke(user.getId());
         }
     }
 
     @Transactional
-    public void delete(Long id) {
+    public void delete(String id) {
         StpUtil.checkPermission("system:user:delete");
         SysUser user = userRepository.findById(id).orElseThrow(() -> new BusinessException("用户不存在"));
-        if (id == StpUtil.getLoginIdAsLong()) {
+        if (id.equals(String.valueOf(StpUtil.getLoginId()))) {
             throw new BusinessException("不能删除当前登录账号");
         }
         if (adminUsername.equals(user.getUsername())) {
             throw new BusinessException("不能删除内置管理员账号");
         }
         StpUtil.kickout(user.getId());
-        wsSessionRegistry.pushKickOutByLoginId(String.valueOf(user.getId()), "账号已被删除，请重新登录");
+        wsSessionRegistry.pushKickOutByLoginId(user.getId(), "账号已被删除，请重新登录");
         refreshTokenService.revoke(user.getId());
         userRepository.delete(user);
     }
 
     /** roleId 为空时默认使用普通用户角色 */
-    private SysRole resolveRoleOrDefault(Long roleId) {
+    private SysRole resolveRoleOrDefault(String roleId) {
         if (roleId != null) {
             return resolveRole(roleId);
         }
         return roleRepository.findByCode(RbacService.ROLE_USER).orElse(null);
     }
 
-    private SysRole resolveRole(Long roleId) {
+    private SysRole resolveRole(String roleId) {
         if (roleId == null) {
             return null;
         }

@@ -57,7 +57,7 @@ public class QrLoginService {
     }
 
     /** App 扫码上报：状态变为 SCANNED，Web 端可展示「已扫描，请在手机上确认」 */
-    public void scan(String ticket, Long userId) {
+    public void scan(String ticket, String userId) {
         String key = requireKey(ticket);
         HashOperations<String, String, String> hash = redisTemplate.opsForHash();
         String status = hash.get(key, FIELD_STATUS);
@@ -77,7 +77,7 @@ public class QrLoginService {
     }
 
     /** App 确认登录：仅已扫描且为本人扫描的二维码可确认 */
-    public void confirm(String ticket, Long userId) {
+    public void confirm(String ticket, String userId) {
         String key = requireKey(ticket);
         HashOperations<String, String, String> hash = redisTemplate.opsForHash();
         String status = hash.get(key, FIELD_STATUS);
@@ -102,7 +102,7 @@ public class QrLoginService {
     }
 
     /** App 取消登录：仅本人扫描且尚未确认的二维码可取消，取消后本次登录作废 */
-    public void cancel(String ticket, Long userId) {
+    public void cancel(String ticket, String userId) {
         String key = requireKey(ticket);
         HashOperations<String, String, String> hash = redisTemplate.opsForHash();
         String status = hash.get(key, FIELD_STATUS);
@@ -142,13 +142,8 @@ public class QrLoginService {
         if (userIdText == null) {
             return QrStatusVO.of(STATUS_EXPIRED);
         }
-        SysUser user;
-        try {
-            user = userRepository.findById(Long.parseLong(userIdText))
-                    .orElseThrow(() -> new BusinessException("扫码确认的账号不存在"));
-        } catch (NumberFormatException e) {
-            throw new BusinessException("扫码确认的账号不存在");
-        }
+        SysUser user = userRepository.findById(userIdText)
+                .orElseThrow(() -> new BusinessException("扫码确认的账号不存在"));
         if (!Integer.valueOf(1).equals(user.getStatus())) {
             throw new BusinessException(403, "账号已被禁用，请联系管理员");
         }

@@ -6,15 +6,15 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 import java.util.Optional;
 
-public interface SysMenuRepository extends JpaRepository<SysMenu, Long> {
+public interface SysMenuRepository extends JpaRepository<SysMenu, String> {
 
     Optional<SysMenu> findByName(String name);
 
     boolean existsByName(String name);
 
-    boolean existsByParentId(Long parentId);
+    boolean existsByParentId(String parentId);
 
-    List<SysMenu> findByParentIdOrderBySortAscIdAsc(Long parentId);
+    List<SysMenu> findByParentIdOrderBySortAscCreatedAtAscIdAsc(String parentId);
 
-    List<SysMenu> findAllByOrderBySortAscIdAsc();
+    List<SysMenu> findAllByOrderBySortAscCreatedAtAscIdAsc();
 }

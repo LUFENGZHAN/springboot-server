@@ -7,25 +7,25 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 public record RoleVO(
-        Long id,
+        String id,
         String code,
         String name,
         String description,
         Integer status,
-        List<Long> menuIds,
+        List<RoleMenuGrantVO> menus,
         String createdAt
 ) {
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    public static RoleVO from(SysRole role, List<Long> menuIds) {
+    public static RoleVO from(SysRole role, List<RoleMenuGrantVO> menus) {
         return new RoleVO(
                 role.getId(),
                 role.getCode(),
                 role.getName(),
                 role.getDescription(),
                 role.getStatus(),
-                menuIds,
+                menus,
                 format(role.getCreatedAt())
         );
     }

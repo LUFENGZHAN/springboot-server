@@ -19,21 +19,11 @@ public class StpInterfaceImpl implements StpInterface {
 
     @Override
     public List<String> getPermissionList(Object loginId, String loginType) {
-        Long userId = toUserId(loginId);
-        return userId == null ? List.of() : rbacService.getPermissionCodes(userId);
+        return loginId == null ? List.of() : rbacService.getPermissionCodes(String.valueOf(loginId));
     }
 
     @Override
     public List<String> getRoleList(Object loginId, String loginType) {
-        Long userId = toUserId(loginId);
-        return userId == null ? List.of() : rbacService.getRoleCodes(userId);
-    }
-
-    private Long toUserId(Object loginId) {
-        try {
-            return Long.valueOf(String.valueOf(loginId));
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return loginId == null ? List.of() : rbacService.getRoleCodes(String.valueOf(loginId));
     }
 }

@@ -30,7 +30,7 @@ public class RefreshTokenService {
     private final StringRedisTemplate redisTemplate;
 
     /** 为指定用户 + 设备类型签发新的刷新凭证（同设备类型旧凭证立即失效） */
-    public String issue(Long userId, String deviceType) {
+    public String issue(String userId, String deviceType) {
         String type = normalizeType(deviceType);
         revokeByDevice(userId, type);
 
@@ -61,17 +61,16 @@ public class RefreshTokenService {
         redisTemplate.delete(tokenKey);
 
         int sep = value.indexOf('|');
-        Long userId;
+        String userId;
         String deviceType;
-        try {
-            if (sep <= 0) {
-                userId = Long.parseLong(value);
-                deviceType = DEVICE_PC;
-            } else {
-                userId = Long.parseLong(value.substring(0, sep));
-                deviceType = normalizeType(value.substring(sep + 1));
-            }
-        } catch (NumberFormatException e) {
+        if (sep <= 0) {
+            userId = value.trim();
+            deviceType = DEVICE_PC;
+        } else {
+            userId = value.substring(0, sep).trim();
+            deviceType = normalizeType(value.substring(sep + 1));
+        }
+        if (userId.isEmpty()) {
             return null;
         }
         redisTemplate.opsForSet().remove(userSetKey(userId, deviceType), token);
@@ -79,14 +78,14 @@ public class RefreshTokenService {
     }
 
     /** 吊销该用户全部刷新凭证（踢下线 / 禁用 / 重置密码 / 删除用户时调用） */
-    public void revoke(Long userId) {
+    public void revoke(String userId) {
         revokeByDevice(userId, DEVICE_PC);
         revokeByDevice(userId, DEVICE_H5);
     }
 
     /** 吊销该用户指定设备类型的刷新凭证（退出登录时调用，不影响其他端） */
-    public void revokeByDevice(Long userId, String deviceType) {
-        if (userId == null) {
+    public void revokeByDevice(String userId, String deviceType) {
+        if (userId == null || userId.isBlank()) {
             return;
         }
         String type = normalizeType(deviceType);
@@ -102,7 +101,7 @@ public class RefreshTokenService {
         redisTemplate.delete(setKey);
     }
 
-    private static String userSetKey(Long userId, String type) {
+    private static String userSetKey(String userId, String type) {
         return USER_KEY_PREFIX + userId + ":" + type;
     }
 
@@ -110,6 +109,6 @@ public class RefreshTokenService {
         return DEVICE_H5.equalsIgnoreCase(deviceType) ? DEVICE_H5 : DEVICE_PC;
     }
 
-    public record RefreshInfo(Long userId, String deviceType) {
+    public record RefreshInfo(String userId, String deviceType) {
     }
 }

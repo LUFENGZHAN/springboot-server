@@ -2,6 +2,7 @@ package com.practice.springbootserver.service;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.practice.springbootserver.common.BusinessException;
+import com.practice.springbootserver.dto.RoleMenuGrantVO;
 import com.practice.springbootserver.dto.RoleOptionVO;
 import com.practice.springbootserver.dto.RoleSaveRequest;
 import com.practice.springbootserver.dto.RoleVO;
@@ -17,10 +18,16 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * 角色管理（需 system:role 权限），负责角色与菜单权限的分配
+ * 角色管理（需 system:role 权限），负责角色与页面权限（查看/增/改/删）的分配
  */
 @Service
 @RequiredArgsConstructor
@@ -34,8 +41,8 @@ public class SystemRoleService {
     @Transactional(readOnly = true)
     public List<RoleVO> list() {
         StpUtil.checkPermission("system:role");
-        return roleRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
-                .map(role -> RoleVO.from(role, menuIdsOf(role.getId())))
+        return roleRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt")).stream()
+                .map(role -> RoleVO.from(role, grantsOf(role.getId())))
                 .toList();
     }
 
@@ -43,7 +50,7 @@ public class SystemRoleService {
     @Transactional(readOnly = true)
     public List<RoleOptionVO> options() {
         StpUtil.checkPermissionOr("system:user", "system:role");
-        return roleRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
+        return roleRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt")).stream()
                 .filter(role -> Integer.valueOf(1).equals(role.getStatus()))
                 .map(role -> new RoleOptionVO(role.getId(), role.getCode(), role.getName()))
                 .toList();
@@ -66,12 +73,12 @@ public class SystemRoleService {
         role.setDescription(trimToNull(request.description()));
         role.setStatus(request.status() != null && Integer.valueOf(0).equals(request.status()) ? 0 : 1);
         roleRepository.save(role);
-        saveMenus(role.getId(), request.menuIds());
-        return RoleVO.from(role, menuIdsOf(role.getId()));
+        saveGrants(role.getId(), request.menus());
+        return RoleVO.from(role, grantsOf(role.getId()));
     }
 
     @Transactional
-    public RoleVO update(Long id, RoleSaveRequest request) {
+    public RoleVO update(String id, RoleSaveRequest request) {
         StpUtil.checkPermission("system:role:edit");
         SysRole role = roleRepository.findById(id).orElseThrow(() -> new BusinessException("角色不存在"));
         boolean builtin = isBuiltin(role.getCode());
@@ -81,14 +88,14 @@ public class SystemRoleService {
             role.setStatus(request != null && Integer.valueOf(0).equals(request.status()) ? 0 : 1);
         }
         roleRepository.save(role);
-        if (request != null && request.menuIds() != null) {
-            saveMenus(role.getId(), request.menuIds());
+        if (request != null && request.menus() != null) {
+            saveGrants(role.getId(), request.menus());
         }
-        return RoleVO.from(role, menuIdsOf(role.getId()));
+        return RoleVO.from(role, grantsOf(role.getId()));
     }
 
     @Transactional
-    public void delete(Long id) {
+    public void delete(String id) {
         StpUtil.checkPermission("system:role:delete");
         SysRole role = roleRepository.findById(id).orElseThrow(() -> new BusinessException("角色不存在"));
         if (isBuiltin(role.getCode())) {
@@ -102,27 +109,55 @@ public class SystemRoleService {
         roleRepository.delete(role);
     }
 
-    private void saveMenus(Long roleId, List<Long> menuIds) {
+    /** 保存角色页面权限：每条记录代表可查看该页面，actions 为该页面授予的增/改/删操作权限 */
+    private void saveGrants(String roleId, List<RoleMenuGrantVO> grants) {
         roleMenuRepository.deleteByRoleId(roleId);
         // 先 flush 删除，避免与随后插入的新关联触发 (role_id, menu_id) 唯一约束冲突
         roleMenuRepository.flush();
-        if (menuIds == null || menuIds.isEmpty()) {
+        if (grants == null || grants.isEmpty()) {
             return;
         }
-        List<Long> validMenuIds = menuRepository.findAllById(menuIds.stream().distinct().toList()).stream()
-                .map(SysMenu::getId)
+        List<String> menuIds = grants.stream()
+                .filter(Objects::nonNull)
+                .map(RoleMenuGrantVO::menuId)
+                .filter(menuId -> menuId != null && !menuId.isBlank())
+                .distinct()
                 .toList();
-        if (validMenuIds.isEmpty()) {
-            return;
+        Map<String, SysMenu> menuMap = menuRepository.findAllById(menuIds).stream()
+                .collect(Collectors.toMap(SysMenu::getId, Function.identity()));
+        Map<String, List<String>> merged = new LinkedHashMap<>();
+        for (RoleMenuGrantVO grant : grants) {
+            if (grant == null || grant.menuId() == null || grant.menuId().isBlank()) {
+                continue;
+            }
+            SysMenu menu = menuMap.get(grant.menuId());
+            if (menu == null || SysMenu.TYPE_BUTTON.equals(menu.getMenuType())) {
+                continue;
+            }
+            List<String> actions = merged.computeIfAbsent(menu.getId(), key -> new ArrayList<>());
+            List<String> allowed = SystemMenuService.actionsOf(menu);
+            if (grant.actions() != null) {
+                for (String raw : grant.actions()) {
+                    String action = raw == null ? "" : raw.trim();
+                    if (allowed.contains(action) && !actions.contains(action)) {
+                        actions.add(action);
+                    }
+                }
+            }
         }
-        roleMenuRepository.saveAll(validMenuIds.stream()
-                .map(menuId -> new SysRoleMenu(roleId, menuId))
-                .toList());
+        List<SysRoleMenu> rows = new ArrayList<>();
+        merged.forEach((menuId, actions) -> {
+            List<String> ordered = SystemMenuService.ACTION_ORDER.stream()
+                    .filter(actions::contains)
+                    .toList();
+            rows.add(new SysRoleMenu(roleId, menuId, ordered.isEmpty() ? null : String.join(",", ordered)));
+        });
+        roleMenuRepository.saveAll(rows);
     }
 
-    private List<Long> menuIdsOf(Long roleId) {
+    private List<RoleMenuGrantVO> grantsOf(String roleId) {
         return roleMenuRepository.findByRoleId(roleId).stream()
-                .map(SysRoleMenu::getMenuId)
+                .map(row -> new RoleMenuGrantVO(row.getMenuId(), row.actionList()))
                 .toList();
     }
 
