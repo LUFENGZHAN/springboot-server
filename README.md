@@ -271,7 +271,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | GET | `/api/admin/auth/menus` | 当前登录用户可见菜单树（远程路由排序用） | 需登录 |
 | POST | `/api/admin/auth/logout` | 退出登录，注销当前 token | 需登录 |
 | GET | `/api/admin/auth/heartbeat` | 心跳/登录态检测，token 失效时返回 401 | 需登录 |
-| GET | `/api/admin/auth/sessions` | 当前账号设备列表：在线会话与离线历史会话（含 `online` 状态、设备、IP、登录时间、是否当前会话；离线记录保留 30 天） | 需登录 |
+| GET | `/api/admin/auth/sessions` | 当前账号设备列表：`online` 按 WebSocket 长连接判断真实在线；`offline` 包含已下线/已退出历史会话及 token 仍有效但未连接的会话（`active=true` 可继续手动下线，离线记录保留 30 天） | 需登录 |
 | POST | `/api/admin/auth/sessions/kick` | 踢指定会话下线（不能踢当前会话、只能操作本人账号的会话） | 需登录 |
 
 #### 用户管理（`/api/admin/system/users`）
@@ -327,7 +327,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | GET | `/api/app/auth/profile` | 当前登录用户信息（含角色编码、角色名、权限标识列表） | 需登录 |
 | POST | `/api/app/auth/logout` | 退出登录，注销当前 token 并吊销 App 端 refreshToken | 需登录 |
 | GET | `/api/app/auth/heartbeat` | 心跳/登录态检测，token 失效时返回 401 | 需登录 |
-| GET | `/api/app/auth/sessions` | 当前账号设备列表：在线会话与离线历史会话（含 `online` 状态，离线记录保留 30 天） | 需登录 |
+| GET | `/api/app/auth/sessions` | 当前账号设备列表：`online` 按 WebSocket 长连接判断真实在线，含 `active` 标识 token 是否仍有效；离线记录保留 30 天 | 需登录 |
 | POST | `/api/app/auth/sessions/kick` | 踢指定会话下线 | 需登录 |
 
 说明：返回的 `url` / `avatar` 为完整访问地址（由后端按当前请求的协议、域名、端口补全，如 `http://localhost:8080/uploads/2026/12/xxx.png`），前端无需拼接服务地址；数据库保存相对路径 `/uploads/...`，文件按 `yyyy/MM` 分目录、UUID 重命名存储在 `app.upload.dir`（默认 `./uploads`）。

@@ -48,6 +48,10 @@ public class KickWebSocketHandler extends TextWebSocketHandler {
         String payload = message.getPayload();
         // 客户端业务心跳（浏览器 WebSocket 无法发送 ping 帧，用文本 PING/PONG 保活）
         if (payload != null && payload.contains("\"PING\"")) {
+            Object token = session.getAttributes().get(WsSessionRegistry.ATTR_TOKEN);
+            if (token != null) {
+                registry.touchPresence(String.valueOf(token));
+            }
             synchronized (session) {
                 if (session.isOpen()) {
                     session.sendMessage(new TextMessage("{\"type\":\"PONG\"}"));

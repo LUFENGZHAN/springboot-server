@@ -121,6 +121,8 @@ public class OnlineSessionService {
                 if (stored == null) {
                     saveHistory(loginId, tokenValue, ip, userAgent, device, loginAt);
                 }
+                // 真实在线按 WebSocket 长连接判断：关闭页面断连后不再显示在线，当前请求会话视为在线
+                boolean online = tokenValue.equals(currentToken) || wsSessionRegistry.isPresent(tokenValue);
                 merged.put(tokenValue, new SessionVO(
                         tokenValue,
                         device,
@@ -128,6 +130,7 @@ public class OnlineSessionService {
                         userAgent,
                         TIME_FORMATTER.format(Instant.ofEpochMilli(loginAt)),
                         tokenValue.equals(currentToken),
+                        online,
                         true
                 ));
             }
@@ -147,6 +150,7 @@ public class OnlineSessionService {
                     record.ip(),
                     userAgent,
                     TIME_FORMATTER.format(Instant.ofEpochMilli(record.loginAt())),
+                    false,
                     false,
                     false
             ));

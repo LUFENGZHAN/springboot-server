@@ -381,7 +381,7 @@
           "后台-认证与会话"
         ],
         "summary": "当前账号设备列表（在线与离线）",
-        "description": "返回当前账号的在线会话与离线历史会话：在线会话来自 Sa-Token 终端列表，已被踢下线 / 退出 / 过期的设备作为离线记录保留 30 天（每个账号最多保留 50 条历史记录）。current 标识当前请求所在会话，online 标识会话是否仍在线；结果按在线优先、登录时间倒序排序。",
+        "description": "返回当前账号的设备会话：online 根据是否保持 WebSocket 长连接判断真实在线（当前请求会话视为在线），关闭页面后自动转为离线；active 标识 token 是否仍然有效（离线但 active=true 的会话仍可调用踢下线）；已下线 / 退出 / 过期的历史记录保留 30 天。current 标识当前请求所在会话，结果按在线优先、登录时间倒序排序。",
         "operationId": "sessions",
         "responses": {
           "200": {
@@ -1690,7 +1690,7 @@
           "App-认证与会话"
         ],
         "summary": "当前账号设备列表（在线与离线）",
-        "description": "返回当前账号的在线会话与离线历史会话：在线会话来自 Sa-Token 终端列表，已被踢下线 / 退出 / 过期的设备作为离线记录保留 30 天（每个账号最多保留 50 条历史记录）。current 标识当前请求所在会话，online 标识会话是否仍在线；结果按在线优先、登录时间倒序排序。",
+        "description": "返回当前账号的设备会话：online 根据是否保持 WebSocket 长连接判断真实在线（当前请求会话视为在线），关闭页面后自动转为离线；active 标识 token 是否仍然有效（离线但 active=true 的会话仍可调用踢下线）；已下线 / 退出 / 过期的历史记录保留 30 天。current 标识当前请求所在会话，结果按在线优先、登录时间倒序排序。",
         "operationId": "appSessions",
         "responses": {
           "200": {
@@ -2339,7 +2339,7 @@
       },
       "Session": {
         "type": "object",
-        "description": "登录会话信息（在线会话与离线历史记录共用）",
+        "description": "登录设备会话信息（在线连接与离线历史记录共用）",
         "properties": {
           "tokenValue": {
             "type": "string",
@@ -2373,7 +2373,12 @@
           },
           "online": {
             "type": "boolean",
-            "description": "是否仍在线：true 为当前有效的 online 会话；false 为已被踢下线 / 退出 / 过期的离线历史记录（保留 30 天）",
+            "description": "是否真实在线：按当前是否存在有效 WebSocket 长连接判断（当前请求所在会话视为在线）；关闭页面断开连接后变为 false",
+            "example": true
+          },
+          "active": {
+            "type": "boolean",
+            "description": "token 是否仍然有效：true 表示会话未过期/未注销，即使离线也可继续调用踢下线；false 表示已下线、退出或过期的历史记录",
             "example": true
           }
         }
@@ -2739,7 +2744,7 @@
       },
       "RSessionList": {
         "type": "object",
-        "description": "统一响应结构，data 为设备会话列表（含在线与离线状态）",
+        "description": "统一响应结构，data 为设备会话列表（online 为真实在线，active 为 token 是否仍有效）",
         "properties": {
           "code": {
             "type": "integer",

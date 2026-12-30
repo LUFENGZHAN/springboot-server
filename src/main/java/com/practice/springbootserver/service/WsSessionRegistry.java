@@ -1,5 +1,7 @@
 package com.practice.springbootserver.service;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -11,18 +13,25 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.TimeUnit;
 
 /**
  * WebSocket 会话注册表：tokenValue -> 连接集合
  * 用于踢人下线 / 禁用 / 重置密码时主动向对应设备推送 KICK_OUT 并断开连接，实现即时强制下线
  */
 @Component
+@RequiredArgsConstructor
 public class WsSessionRegistry {
 
     /** 握手成功后写入 WebSocketSession attributes 的 tokenValue key */
     public static final String ATTR_TOKEN = "tokenValue";
     /** 握手成功后写入 WebSocketSession attributes 的 loginId key */
     public static final String ATTR_LOGIN_ID = "loginId";
+    /** 真实在线标记：存在未断开的 WebSocket 连接时写入 Redis，TTL 续期 */
+    public static final String PRESENCE_KEY_PREFIX = "practice:session:presence:";
+    private static final long PRESENCE_TTL_SECONDS = 60L;
+
+    private final StringRedisTemplate redisTemplate;
 
     private final ConcurrentHashMap<String, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
     /** 已被踢下线的 token 短期黑名单：防止被踢 token 再次建立 WebSocket 连接 */
@@ -31,6 +40,46 @@ public class WsSessionRegistry {
 
     public void register(String tokenValue, WebSocketSession session) {
         sessions.computeIfAbsent(tokenValue, k -> new CopyOnWriteArraySet<>()).add(session);
+        touchPresence(tokenValue);
+    }
+
+    /** 刷新 token 的真实在线标记（连接建立及每次客户端心跳时调用） */
+    public void touchPresence(String tokenValue) {
+        if (tokenValue == null || tokenValue.isBlank()) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(
+                    PRESENCE_KEY_PREFIX + tokenValue,
+                    "1",
+                    PRESENCE_TTL_SECONDS,
+                    TimeUnit.SECONDS
+            );
+        } catch (Exception ignored) {
+            // Redis 异常时不影响 WebSocket 主流程，仅按未连接处理
+        }
+    }
+
+    public boolean isPresent(String tokenValue) {
+        if (tokenValue == null || tokenValue.isBlank()) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(PRESENCE_KEY_PREFIX + tokenValue));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void clearPresence(String tokenValue) {
+        if (tokenValue == null || tokenValue.isBlank()) {
+            return;
+        }
+        try {
+            redisTemplate.delete(PRESENCE_KEY_PREFIX + tokenValue);
+        } catch (Exception ignored) {
+            // 忽略清理失败，TTL 到期后自动消失
+        }
     }
 
     public void remove(String tokenValue, WebSocketSession session) {
@@ -44,6 +93,7 @@ public class WsSessionRegistry {
         set.remove(session);
         if (set.isEmpty()) {
             sessions.remove(tokenValue, set);
+            clearPresence(tokenValue);
         }
     }
 
@@ -69,6 +119,7 @@ public class WsSessionRegistry {
             return;
         }
         kickedTokens.put(tokenValue, System.currentTimeMillis() + KICKED_TOKEN_TTL_MS);
+        clearPresence(tokenValue);
         Set<WebSocketSession> set = sessions.remove(tokenValue);
         if (set == null || set.isEmpty()) {
             return;
