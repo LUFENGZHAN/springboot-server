@@ -271,7 +271,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | GET | `/api/admin/auth/menus` | 当前登录用户可见菜单树（远程路由排序用） | 需登录 |
 | POST | `/api/admin/auth/logout` | 退出登录，注销当前 token | 需登录 |
 | GET | `/api/admin/auth/heartbeat` | 心跳/登录态检测，token 失效时返回 401 | 需登录 |
-| GET | `/api/admin/auth/sessions` | 当前账号设备列表：`online` 按 WebSocket 长连接判断真实在线；`offline` 包含已下线/已退出历史会话及 token 仍有效但未连接的会话（`active=true` 可继续手动下线，离线记录保留 30 天） | 需登录 |
+| GET | `/api/admin/auth/sessions` | 当前账号设备列表：`online` 按 WebSocket 长连接判断真实在线；`offline` 包含已下线/已退出历史会话及 token 仍有效但未连接的会话（`active` 标识 token 是否仍有效，离线记录保留 30 天）；界面仅在线设备显示下线按钮 | 需登录 |
 | POST | `/api/admin/auth/sessions/kick` | 踢指定会话下线（不能踢当前会话、只能操作本人账号的会话） | 需登录 |
 
 #### 用户管理（`/api/admin/system/users`）
